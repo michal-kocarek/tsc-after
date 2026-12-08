@@ -13,52 +13,54 @@ import {
 	withProject,
 	writeJson,
 } from "./project.ts";
+import { EXTENDED_E2E_TIMEOUT_MS } from "./timeouts.ts";
 
 describe("incremental builds", () => {
-	it("preserves build info through cleanup so the next compile emits nothing", async ({
-		expect,
-		task,
-	}) => {
-		const state = await withProject(task, async (projectDir) => {
-			await writeJson(projectDir, "tsconfig.json", {
-				compilerOptions: {
-					...ISOLATED_COMPILER_OPTIONS,
-					incremental: true,
-					outDir: "dist",
-					rootDir: ".",
-				},
-				include: ["src"],
+	it(
+		"preserves build info through cleanup so the next compile emits nothing",
+		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
+		async ({ expect, task }) => {
+			const state = await withProject(task, async (projectDir) => {
+				await writeJson(projectDir, "tsconfig.json", {
+					compilerOptions: {
+						...ISOLATED_COMPILER_OPTIONS,
+						incremental: true,
+						outDir: "dist",
+						rootDir: ".",
+					},
+					include: ["src"],
+				});
+				await runTsc([], { cwd: projectDir });
+
+				const tsBuildInfoFile = join(projectDir, "dist/tsconfig.tsbuildinfo");
+				const staleOutput = join(projectDir, "dist/stale.js");
+				await writeFile(staleOutput, "stale output");
+
+				const cleanup = await runTscAfter(["--verbose"], {
+					cwd: projectDir,
+				});
+				const emittedFiles = await listEmittedFiles(projectDir);
+
+				return {
+					buildInfoExists: await pathExists(tsBuildInfoFile),
+					cleanupExitCode: cleanup.exitCode,
+					cleanupStdout: cleanup.stdout,
+					emittedFiles,
+					staleOutputExists: await pathExists(staleOutput),
+				};
 			});
-			await runTsc([], { cwd: projectDir });
 
-			const tsBuildInfoFile = join(projectDir, "dist/tsconfig.tsbuildinfo");
-			const staleOutput = join(projectDir, "dist/stale.js");
-			await writeFile(staleOutput, "stale output");
-
-			const cleanup = await runTscAfter(["--verbose"], {
-				cwd: projectDir,
-			});
-			const emittedFiles = await listEmittedFiles(projectDir);
-
-			return {
-				buildInfoExists: await pathExists(tsBuildInfoFile),
-				cleanupExitCode: cleanup.exitCode,
-				cleanupStdout: cleanup.stdout,
-				emittedFiles,
-				staleOutputExists: await pathExists(staleOutput),
-			};
-		});
-
-		expect(state.cleanupExitCode).toBe(0);
-		expect(state.buildInfoExists).toBe(true);
-		expect(state.staleOutputExists).toBe(false);
-		expect(state.emittedFiles).toStrictEqual([]);
-		expect(state.cleanupStdout).toContain(
-			toPlatformSep(
-				"Skipped (expected output file): dist/tsconfig.tsbuildinfo",
-			),
-		);
-	}, 30_000);
+			expect(state.cleanupExitCode).toBe(0);
+			expect(state.buildInfoExists).toBe(true);
+			expect(state.staleOutputExists).toBe(false);
+			expect(state.emittedFiles).toStrictEqual([]);
+			expect(state.cleanupStdout).toContain(
+				toPlatformSep(
+					"Skipped (expected output file): dist/tsconfig.tsbuildinfo",
+				),
+			);
+		},
+	);
 
 	it.for(CLEAN_MODES)(
 		"removes stale default build info when incremental is off ($mode)",

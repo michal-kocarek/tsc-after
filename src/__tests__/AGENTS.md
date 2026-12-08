@@ -4,7 +4,7 @@
 - Name new files after the `tsc` feature they cover; keep `declarationDir` output comparisons in `emittedLayouts.e2e.test.ts` and `outFile` output tests in `staleOutputs.e2e.test.ts` until either needs its own file.
 - Use one behavior per `it` and one named variant per `it.for` row; run each subprocess flow as its own test rather than looping over subprocess runs.
 - Create each test's project with `withProject`.
-  Most flows need at most one `tsc` and one `tsc-after`; use an explicit larger timeout when a flow runs multiple compiler commands to verify earlier cleanup.
+- Use `EXTENDED_E2E_TIMEOUT_MS` from `timeouts.ts` for flows that run more than two subprocesses.
 - Use `CLEAN_MODES` or `withCleanModes` for normal and `--dry` variants.
 - Reuse `fixtures/simple` and adjust it with helpers such as `writeJson`.
   Add a separate `fixtures/<name>/` directory and pass `fixtureDir` to `withProject` only when setup needs more than a few `writeJson` calls.

@@ -1,0 +1,1 @@
+export const EXTENDED_E2E_TIMEOUT_MS = 30_000;

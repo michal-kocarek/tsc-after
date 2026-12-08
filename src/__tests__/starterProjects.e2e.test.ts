@@ -18,6 +18,7 @@ import {
 	withCleanModes,
 	withProject,
 } from "./project.ts";
+import { EXTENDED_E2E_TIMEOUT_MS } from "./timeouts.ts";
 
 const require = createRequire(import.meta.url);
 
@@ -98,7 +99,7 @@ describe.each(starterProjects)("starter project $name", (starterProject) => {
 
 			it.for(withCleanModes([{ name: "deleted source outputs" }]))(
 				"cleans $name in $mode mode",
-				{ timeout: 30_000 },
+				{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 				async ({ args, mode }, { expect, task }) => {
 					await withProject(
 						task,
