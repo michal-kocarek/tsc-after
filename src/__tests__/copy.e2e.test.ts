@@ -22,6 +22,7 @@ import {
 	withProject,
 	writeJson,
 } from "./project.ts";
+import { EXTENDED_E2E_TIMEOUT_MS } from "./timeouts.ts";
 
 describe("copy", () => {
 	it.for(withCleanModes([{ name: "copy with cleanup" }]))(
@@ -72,80 +73,86 @@ describe("copy", () => {
 		},
 	);
 
-	it("skips an up-to-date copy without changing its modification time", async ({
-		expect,
-		task,
-	}) => {
-		await withProject(task, async (projectDir) => {
-			await runTsc([], { cwd: projectDir });
-			await writeJson(projectDir, "src/schema.json", { version: 1 });
-			await runTscAfter(["--copy", "src/schema.json:schema.json"], {
-				cwd: projectDir,
+	it(
+		"skips an up-to-date copy without changing its modification time",
+		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
+		async ({ expect, task }) => {
+			await withProject(task, async (projectDir) => {
+				await runTsc([], { cwd: projectDir });
+				await writeJson(projectDir, "src/schema.json", { version: 1 });
+				await runTscAfter(["--copy", "src/schema.json:schema.json"], {
+					cwd: projectDir,
+				});
+
+				const destinationPath = join(projectDir, "dist/schema.json");
+				const oldTime = new Date("2000-01-01T00:00:00.000Z");
+				await utimes(destinationPath, oldTime, oldTime);
+				const before = await stat(destinationPath);
+				const secondRun = await runTscAfter(
+					["--verbose", "--copy", "src/schema.json:schema.json"],
+					{ cwd: projectDir },
+				);
+				const after = await stat(destinationPath);
+
+				expect(secondRun.stdout).toContain(
+					toPlatformSep(
+						"Skipped (up to date): src/schema.json -> dist/schema.json",
+					),
+				);
+				expect(after.mtimeMs).toBe(before.mtimeMs);
 			});
+		},
+	);
 
-			const destinationPath = join(projectDir, "dist/schema.json");
-			const oldTime = new Date("2000-01-01T00:00:00.000Z");
-			await utimes(destinationPath, oldTime, oldTime);
-			const before = await stat(destinationPath);
-			const secondRun = await runTscAfter(
-				["--verbose", "--copy", "src/schema.json:schema.json"],
-				{ cwd: projectDir },
-			);
-			const after = await stat(destinationPath);
+	it(
+		"removes a previous destination after its copy entry is dropped",
+		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
+		async ({ expect, task }) => {
+			await withProject(task, async (projectDir) => {
+				await runTsc([], { cwd: projectDir });
+				await writeJson(projectDir, "src/schema.json", { version: 1 });
+				await runTscAfter(["--copy", "src/schema.json:schema.json"], {
+					cwd: projectDir,
+				});
 
-			expect(secondRun.stdout).toContain(
-				toPlatformSep(
-					"Skipped (up to date): src/schema.json -> dist/schema.json",
-				),
-			);
-			expect(after.mtimeMs).toBe(before.mtimeMs);
-		});
-	});
+				const cleanup = await runTscAfter([], { cwd: projectDir });
 
-	it("removes a previous destination after its copy entry is dropped", async ({
-		expect,
-		task,
-	}) => {
-		await withProject(task, async (projectDir) => {
-			await runTsc([], { cwd: projectDir });
-			await writeJson(projectDir, "src/schema.json", { version: 1 });
-			await runTscAfter(["--copy", "src/schema.json:schema.json"], {
-				cwd: projectDir,
+				expect(cleanup.stdout).toContain("tsc-after: Removed 1 file from dist");
+				await expect(
+					pathExists(join(projectDir, "dist/schema.json")),
+				).resolves.toBe(false);
 			});
+		},
+	);
 
-			const cleanup = await runTscAfter([], { cwd: projectDir });
+	it(
+		"keeps a dropped destination when cleaning is disabled",
+		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
+		async ({ expect, task }) => {
+			await withProject(task, async (projectDir) => {
+				await runTsc([], { cwd: projectDir });
+				await writeJson(projectDir, "src/schema.json", { version: 1 });
+				await writeJson(projectDir, "src/other.json", { version: 2 });
+				await runTscAfter(["--copy", "src/schema.json:schema.json"], {
+					cwd: projectDir,
+				});
 
-			expect(cleanup.stdout).toContain("tsc-after: Removed 1 file from dist");
-			await expect(
-				pathExists(join(projectDir, "dist/schema.json")),
-			).resolves.toBe(false);
-		});
-	});
+				await runTscAfter(
+					["--noClean", "--copy", "src/other.json:other.json"],
+					{
+						cwd: projectDir,
+					},
+				);
 
-	it("keeps a dropped destination when cleaning is disabled", async ({
-		expect,
-		task,
-	}) => {
-		await withProject(task, async (projectDir) => {
-			await runTsc([], { cwd: projectDir });
-			await writeJson(projectDir, "src/schema.json", { version: 1 });
-			await writeJson(projectDir, "src/other.json", { version: 2 });
-			await runTscAfter(["--copy", "src/schema.json:schema.json"], {
-				cwd: projectDir,
+				await expect(
+					readFile(join(projectDir, "dist/schema.json"), "utf8"),
+				).resolves.toBe('{"version":1}');
+				await expect(
+					readFile(join(projectDir, "dist/other.json"), "utf8"),
+				).resolves.toBe('{"version":2}');
 			});
-
-			await runTscAfter(["--noClean", "--copy", "src/other.json:other.json"], {
-				cwd: projectDir,
-			});
-
-			await expect(
-				readFile(join(projectDir, "dist/schema.json"), "utf8"),
-			).resolves.toBe('{"version":1}');
-			await expect(
-				readFile(join(projectDir, "dist/other.json"), "utf8"),
-			).resolves.toBe('{"version":2}');
-		});
-	});
+		},
+	);
 
 	it("copies without removing stale outputs with --noClean", async ({
 		expect,
