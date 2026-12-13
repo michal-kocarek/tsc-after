@@ -116,8 +116,8 @@ TypeScript 4.2 is the oldest supported minor because earlier versions compute ou
 
 Every entry of the CI test job runs the full unit and end-to-end suites together with coverage.
 The entries cover the locked TypeScript on Ubuntu and Windows, and on the lowest supported version of each Node.js line.
-They also cover TypeScript 4.2.4 on Node.js 16.19.0, and TypeScript 7.1.0-beta on Node.js 22.0.0, `.nvmrc`, and Windows.
-Vitest always runs on `.nvmrc`; the Node.js entry selects the Node.js that runs `tsc` and `tsc-after`.
+They also cover TypeScript 4.2.4 on Node.js 16.19.0, and TypeScript 7.1.0-beta on Node.js 22.0.0, the development runtime, and Windows.
+Vitest always runs on the development runtime from `package.json`; the Node.js entry selects the Node.js that runs `tsc` and `tsc-after`.
 See the comments in `.github/workflows/ci.yaml` for the pairing rationale and the source of truth for the matrix.
 The `main branch required checks` ruleset requires `CI Gate` and `Conventional title`; `CI Gate` fails unless every job in its `needs` succeeds, so add each CI job that should block merging to its `needs` instead of listing it in the ruleset.
 Repository admins and deploy keys can bypass both checks on PRs and direct pushes, so use the bypass only when the checks cannot run.

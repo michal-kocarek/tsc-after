@@ -13,15 +13,23 @@ import { configs as perfectionistConfigs } from "eslint-plugin-perfectionist";
 import { configs as regexpConfigs } from "eslint-plugin-regexp";
 import { configs as ymlConfigs } from "eslint-plugin-yml";
 import { defineConfig, globalIgnores, includeIgnoreFile } from "eslint/config";
-import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { configs as tsEslintConfigs } from "typescript-eslint";
+
+import packageJson from "./package.json" with { type: "json" };
+
+const nodeVersion = packageJson.devEngines.runtime.version;
+assert(
+	typeof nodeVersion === "string",
+	"package.json: devEngines.runtime.version must not be empty",
+);
 
 const ALL_CODE_GLOB = ["**/*.{js,ts}"];
 const BIN_FILES_GLOB = "bin/*.js";
 const CONFIG_FILES_GLOB = "*.config.{js,ts}";
-// Node.js used for development (`.nvmrc`), as opposed to `engines.node` for users
-const DEV_NODE_VERSION = `>=${readFileSync(new URL(".nvmrc", import.meta.url), "utf8").trim()}`;
+// Node.js used for development, as opposed to `engines.node` for users
+const DEV_NODE_VERSION = `>=${nodeVersion}`;
 const SHELL_FILES_GLOB = ["**/*.sh", "scripts/*"];
 const TEST_FILES_GLOB = "**/__tests__/**.{js,ts}";
 const TSCONFIG_GLOB = "**/tsconfig*.json";

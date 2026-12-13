@@ -1,6 +1,5 @@
 {
 	"$schema": "https://www.schemastore.org/prettierrc.json",
-	"overrides": [{ "files": ".nvmrc", "options": { "parser": "yaml" } }],
 	"plugins": [
 		"prettier-plugin-curly",
 		"prettier-plugin-packagejson",
