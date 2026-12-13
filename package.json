@@ -114,5 +114,12 @@
 	"packageManager": "pnpm@12.23.0",
 	"engines": {
 		"node": "^16.19.0 || >=18.11.0"
+	},
+	"devEngines": {
+		"runtime": {
+			"name": "node",
+			"version": "26.13.0",
+			"onFail": "download"
+		}
 	}
 }
