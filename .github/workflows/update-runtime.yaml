@@ -1,0 +1,44 @@
+name: Update pnpm and Node.js
+
+on:
+  schedule:
+    # Matches Dependabot's schedule
+    - cron: "0 9 * * 2"
+      timezone: Europe/Prague
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-pnpm-runtime
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare
+      - name: Require PR token
+        env:
+          PNPM_UPDATE_TOKEN: ${{ secrets.PNPM_UPDATE_TOKEN }}
+        run: |
+          if [[ -z "$PNPM_UPDATE_TOKEN" ]]; then
+            echo "::error::Configure the PNPM_UPDATE_TOKEN repository secret with contents:write and pull-requests:write permissions."
+            exit 1
+          fi
+      - uses: pnpm/update@5bd0720faaf9d3a74c4f8363b069a602a532ac4b # v0.1.1
+        with:
+          token: ${{ secrets.PNPM_UPDATE_TOKEN }}
+          branch: chore/update-pnpm-runtime
+          update-deps: "false"
+          refresh-lockfile: "false"
+          github-actions: "false"
+          changesets: "false"
+          commit-message: "chore: update pnpm and Node.js"
+          pr-title: "chore: update pnpm and Node.js"
+          pr-body: Automated pnpm and Node.js runtime updates.

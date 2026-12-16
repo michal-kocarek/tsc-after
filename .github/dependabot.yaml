@@ -1,9 +1,8 @@
 updates:
   - # Keep this cooldown in sync with minimumReleaseAge in pnpm-workspace.yaml.
-    commit-message:
-      include: scope
+    commit-message: &common-commit-message
       prefix: chore
-    cooldown:
+    cooldown: &common-cooldown
       default-days: 7
     directory: /
     groups:
@@ -14,12 +13,14 @@ updates:
       # TypeScript stays locked until 7.1 is released publicly.
       - dependency-name: typescript
     package-ecosystem: npm
-    schedule:
+    schedule: &common-schedule
+      day: tuesday
       interval: weekly
+      time: 09:00
+      timezone: Europe/Prague
   - # Include composite actions; Dependabot does not scan them from / by default.
-    commit-message:
-      include: scope
-      prefix: chore
+    commit-message: *common-commit-message
+    cooldown: *common-cooldown
     directories:
       - /
       - /.github/actions/*
@@ -28,6 +29,5 @@ updates:
         patterns:
           - "*"
     package-ecosystem: github-actions
-    schedule:
-      interval: weekly
+    schedule: *common-schedule
 version: 2
