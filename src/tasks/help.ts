@@ -20,7 +20,7 @@ export function help() {
 
 	print(
 		[
-			`${styleText("bold", binName)}: Your outDir, as tsc should've left it.`,
+			`${styleText("bold", binName)}: Your dist, as tsc should've left it.`,
 			heading("COMMON COMMANDS"),
 			command(
 				`tsc && ${binName}`,
@@ -36,7 +36,7 @@ export function help() {
 			),
 			command(
 				`${binName} --dry`,
-				"Shows what would be deleted from 'outDir', without deleting anything.",
+				"Previews removals from 'outDir' without changing files.",
 			),
 			heading("COMMAND LINE FLAGS"),
 			...flags.map(({ description, name }) => flag(name, description)),

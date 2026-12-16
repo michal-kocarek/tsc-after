@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+          persist-credentials: false
 
       - uses: ./.github/actions/prepare
         with:
@@ -70,6 +70,33 @@ jobs:
 
       - name: Release
         run: |
+          set -euo pipefail
+
+          # Load the deploy key only after installation and CI verification, and only for real releases.
+          # The agent stops on exit, but release commands and other processes running as this user
+          # can still use it while it is active.
+          if [[ "$DRY_RUN" != "true" ]]; then
+            ssh_dir="$RUNNER_TEMP/release-ssh"
+            mkdir -m 700 "$ssh_dir"
+            curl --fail --silent --show-error --location https://api.github.com/meta \
+              | jq --exit-status --raw-output '
+                .ssh_keys
+                | if type == "array" and length > 0 then
+                    map(select(type == "string" and length > 0) | "github.com " + .)
+                    | if length > 0 then .[] else error("GitHub metadata contains no SSH host keys") end
+                  else
+                    error("GitHub metadata has no SSH host keys")
+                  end
+              ' > "$ssh_dir/known_hosts"
+            chmod 600 "$ssh_dir/known_hosts"
+            eval "$(ssh-agent -s)"
+            trap 'ssh-agent -k >/dev/null' EXIT
+            ssh-add - <<< "$RELEASE_DEPLOY_KEY"
+            unset RELEASE_DEPLOY_KEY
+            export GIT_SSH_COMMAND="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=$ssh_dir/known_hosts -o UpdateHostKeys=no"
+            git remote set-url --push origin "git@github.com:${GITHUB_REPOSITORY}.git"
+          fi
+
           release_args=(--ci)
           if [[ "$DRY_RUN" == "true" ]]; then
             release_args+=(--dry-run)
@@ -86,5 +113,6 @@ jobs:
         env:
           DRY_RUN: ${{ inputs.dry_run }}
           RELEASE_VERSION: ${{ inputs.release_version }}
+          RELEASE_DEPLOY_KEY: ${{ !inputs.dry_run && secrets.RELEASE_DEPLOY_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HUSKY: 0

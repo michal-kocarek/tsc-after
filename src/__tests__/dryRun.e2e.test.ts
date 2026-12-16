@@ -1,17 +1,79 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it } from "vitest";
 
 import {
+	ISOLATED_COMPILER_OPTIONS,
 	pathExists,
 	readTree,
 	runTsc,
 	runTscAfter,
 	toPlatformSep,
 	withProject,
+	writeJson,
 } from "./project.ts";
 
 describe("dry run and cleanup output", () => {
+	it.skipIf(process.platform === "win32")(
+		"escapes control characters in file names without changing files",
+		async ({ expect, task }) => {
+			await withProject(task, async (projectDir) => {
+				const staleFile = join(projectDir, "dist/x\n::warning::forged.js");
+
+				await runTsc([], { cwd: projectDir });
+				await writeFile(staleFile, "stale");
+				const treeBeforeCleanup = await readTree(projectDir);
+
+				const cleanup = await runTscAfter(["--dry"], { cwd: projectDir });
+
+				expect(cleanup.exitCode).toBe(0);
+				expect(cleanup.stderr).toBe("");
+				expect(cleanup.stdout.split("\n")).toContain(
+					"Would remove file: dist/x\\n::warning::forged.js",
+				);
+				expect(cleanup.stdout).not.toContain("dist/x\n::warning::forged.js");
+				await expect(readTree(projectDir)).resolves.toStrictEqual(
+					treeBeforeCleanup,
+				);
+			});
+		},
+	);
+
+	it.skipIf(process.platform === "win32")(
+		"checks the actual path of a control-character cleanup root",
+		async ({ expect, task }) => {
+			await withProject(task, async (projectDir) => {
+				const linkedDir = join(projectDir, "linked\nparent");
+				const actualDir = join(projectDir, "actual");
+				const staleFile = join(actualDir, "dist/stale.js");
+				await mkdir(join(actualDir, "dist"), { recursive: true });
+				await writeFile(staleFile, "stale");
+				await symlink(actualDir, linkedDir, "dir");
+				await writeJson(projectDir, "tsconfig.json", {
+					compilerOptions: {
+						...ISOLATED_COMPILER_OPTIONS,
+						outDir: "linked\nparent/dist",
+						rootDir: "src",
+					},
+				});
+				const treeBeforeCleanup = await readTree(projectDir);
+
+				const cleanup = await runTscAfter(["--dry"], {
+					allowFailure: true,
+					cwd: projectDir,
+				});
+
+				expect(cleanup.exitCode).toBe(1);
+				expect(cleanup.stderr).toContain(
+					"Refusing to clean outDir through a symbolic link: linked\\nparent/dist.",
+				);
+				await expect(readTree(projectDir)).resolves.toStrictEqual(
+					treeBeforeCleanup,
+				);
+			});
+		},
+	);
+
 	it("lists planned files and empty directories without changing them", async ({
 		expect,
 		task,

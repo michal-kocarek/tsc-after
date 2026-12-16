@@ -22,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - id: prepare
         uses: ./.github/actions/prepare
       # Run every check even if an earlier one fails, so all problems are reported at once.
@@ -106,6 +108,8 @@ jobs:
             os: windows
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - if: ${{ matrix.node != '' }}
         uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
@@ -118,7 +122,8 @@ jobs:
       - uses: ./.github/actions/prepare
       # Keep the locked build for the version check; the helper builds its snapshot separately.
       - run: pnpm build
-      - run: '"${TSC_AFTER_NODE_EXECUTABLE:-node}" bin/tsc-after.js --version'
+      - name: Print tsc-after version
+        run: '"${TSC_AFTER_NODE_EXECUTABLE:-node}" bin/tsc-after.js --version'
       - name: Unit and end-to-end tests
         run: |
           tests=(bash -c 'pnpm run test --run --coverage --coverage.reportsDirectory="$GITHUB_WORKSPACE/coverage"')
@@ -297,6 +302,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/prepare
       - name: Download coverage
         continue-on-error: true

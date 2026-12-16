@@ -3,6 +3,7 @@ import * as util from "node:util";
 import { cliArgsOptions } from "./constants.ts";
 import { parseCopyEntry } from "./copy.ts";
 import { isNodeErrorOf, UserError } from "./errors.ts";
+import { escapeControlCharacters } from "./paths.ts";
 
 const EXIT_CODE_ERROR = 1;
 const EXIT_CODE_INVALID_ARGUMENTS = 2;
@@ -21,7 +22,9 @@ export function print(...messages: string[]) {
 
 export function printError(...messages: string[]): void {
 	// eslint-disable-next-line no-console
-	console.error(styleText("red", `error: ${messages.join(" ")}`));
+	console.error(
+		styleText("red", `error: ${escapeControlCharacters(messages.join(" "))}`),
+	);
 
 	if ((process.exitCode ?? 0) === 0) {
 		process.exitCode = EXIT_CODE_ERROR;
