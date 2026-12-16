@@ -86,6 +86,7 @@ This list covers only where it differs.
 - `--copy` copies single files, not globs or directories.
 - `outFile` is rejected, and project references are not followed.
 - TypeScript 7.1 compatibility is provisional until the final release.
+- TypeScript 7.1.1-rc requires Node.js `^20.16.0 || >=22.3.0` for its compiler API.
 
 ## Safety
 
