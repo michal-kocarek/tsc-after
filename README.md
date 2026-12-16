@@ -85,14 +85,14 @@ This list covers only where it differs.
 
 - `--copy` copies single files, not globs or directories.
 - `outFile` is rejected, and project references are not followed.
-- TypeScript 7.1 support follows its beta API and may change with TypeScript releases.
+- TypeScript 7.1 compatibility is provisional until the final release.
 
 ## Safety
 
 `tsc-after` deletes files, so it is built to be predictable:
 
 - **Checked against `tsc`.** [Tests](./src/__tests__/emittedLayouts.e2e.test.ts) compile real projects and compare what `tsc-after` keeps with `tsc --listEmittedFiles`.
-- **Tested where you run it.** [CI](./.github/workflows/ci.yaml) runs every test on Linux and Windows, on the oldest release of each supported Node.js line, and on TypeScript 4.2 through 7.1 beta.
+- **Tested where you run it.** [CI](./.github/workflows/ci.yaml) runs every test on Linux and Windows, on the oldest release of each supported Node.js line, and with TypeScript 4.2.4, 6.0.3, 7.1.0-beta, and 7.1.1-rc.
 - **Published from CI.** GitHub Actions builds and publishes each release with [npm provenance](https://docs.npmjs.com/generating-provenance-statements), only after CI passes.
 - **Refuses rather than guesses.** It stops before changing any file when:
   - `outDir` is not set, or `noEmit` is enabled.
@@ -106,7 +106,7 @@ This list covers only where it differs.
 ## Requirements
 
 - Node.js 16.19.0 or later.
-- TypeScript 4.2.4 to 6.x, or 7.1 beta to 7.x (7.0 has no API).
+- TypeScript 4.2.4 through 7.x, excluding 7.0 (no API).
 
 ## Contributing
 

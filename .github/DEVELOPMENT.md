@@ -110,13 +110,13 @@ TSC_AFTER_NODE_EXECUTABLE=/path/to/node TSC_AFTER_EXPECTED_NODE_VERSION=18.11.0 
 
 The supported ranges live in `package.json`.
 The Node.js floor is `^16.19.0 || >=18.11.0`, where `util.parseArgs()` gained `default`, so Node.js 17 and 18.0 through 18.10 are unsupported.
-The TypeScript peer range is `>=4.2.4 <7 || >=7.1.0-beta <8`.
+The TypeScript peer range is `>=4.2.4 <7 || 7.1.1-rc || >=7.1.0-beta <8`.
 TypeScript 4.2 is the oldest supported minor because earlier versions compute output paths differently without `rootDir`; 4.2.4 is the latest patch of that release line.
 `README.md` gives users only a summary of these ranges; keep the exact bounds and their reasons here.
 
 Every entry of the CI test job runs the full unit and end-to-end suites together with coverage.
 The entries cover the locked TypeScript on Ubuntu and Windows, and on the lowest supported version of each Node.js line.
-They also cover TypeScript 4.2.4 on Node.js 16.19.0, and TypeScript 7.1.0-beta on Node.js 22.0.0, the development runtime, and Windows.
+They also cover TypeScript 4.2.4 on Node.js 16.19.0, TypeScript 7.1.0-beta on the development runtime, and TypeScript 7.1.1-rc on Node.js 22.0.0, the development runtime, and Windows.
 Vitest always runs on the development runtime from `package.json`; the Node.js entry selects the Node.js that runs `tsc` and `tsc-after`.
 See the comments in `.github/workflows/ci.yaml` for the pairing rationale and the source of truth for the matrix.
 The `main branch required checks` ruleset requires `CI Gate` and `Conventional title`; `CI Gate` fails unless every job in its `needs` succeeds, so add each CI job that should block merging to its `needs` instead of listing it in the ruleset.
