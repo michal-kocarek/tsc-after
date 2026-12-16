@@ -1,6 +1,6 @@
 import { describe, it, vi } from "vitest";
 
-import { parseArgs } from "../util.ts";
+import { parseArgs, printError } from "../util.ts";
 
 const originalProcess = process;
 
@@ -77,6 +77,23 @@ describe(parseArgs, () => {
 			"Unknown option '--unknown'.",
 		);
 		expect(process.exitCode).toBe(2);
+		expect(originalProcess.exitCode).toBe(originalExitCode);
+	});
+});
+
+describe(printError, () => {
+	it("escapes control characters before printing errors", ({ expect }) => {
+		const originalExitCode = originalProcess.exitCode;
+		vi.stubGlobal("process", { ...originalProcess });
+		using error = vi.spyOn(console, "error").mockReturnValue();
+
+		printError("bad\n::warning::forged");
+
+		expect(error.mock.calls[0]?.[0]).toContain(
+			"error: bad\\n::warning::forged",
+		);
+		expect(error.mock.calls[0]?.[0]).not.toContain("bad\n::warning::forged");
+		expect(process.exitCode).toBe(1);
 		expect(originalProcess.exitCode).toBe(originalExitCode);
 	});
 });

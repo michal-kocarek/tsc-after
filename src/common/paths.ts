@@ -4,7 +4,23 @@ import path from "node:path";
 import { isNodeErrorOf } from "./errors.ts";
 
 export function displayPath(cwd: string, filePath: string): string {
-	return path.relative(cwd, filePath) || ".";
+	return escapeControlCharacters(path.relative(cwd, filePath) || ".");
+}
+
+export function escapeControlCharacters(value: string): string {
+	// Match Unicode control characters (Cc), line separators (Zl), and paragraph separators (Zp).
+	return value.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, (character) => {
+		if (character === "\n") {
+			return "\\n";
+		}
+		if (character === "\r") {
+			return "\\r";
+		}
+		if (character === "\t") {
+			return "\\t";
+		}
+		return `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`;
+	});
 }
 
 export function isPathInside(

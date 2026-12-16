@@ -203,7 +203,7 @@ export function resolveCleanupRoots(
 		}
 
 		let componentPath = cwd;
-		for (const component of root.relativePath.split(path.sep)) {
+		for (const component of path.relative(cwd, root.path).split(path.sep)) {
 			componentPath = path.join(componentPath, component);
 			const stat = lstatIfExists(componentPath);
 			if (stat === undefined) {

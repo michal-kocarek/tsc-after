@@ -13,6 +13,25 @@ describe(displayPath, () => {
 
 		expect(displayPath(cwd, cwd)).toBe(".");
 	});
+
+	it("preserves ordinary Unicode paths and platform separators", ({
+		expect,
+	}) => {
+		const cwd = path.resolve("project");
+
+		expect(displayPath(cwd, path.join(cwd, "café", "dist"))).toBe(
+			path.join("café", "dist"),
+		);
+	});
+
+	it("escapes control characters", ({ expect }) => {
+		const cwd = path.resolve("project");
+		const filePath = path.join(cwd, "café\n\r\t\u0000\u0085\u2028\u2029");
+
+		expect(displayPath(cwd, filePath)).toBe(
+			"café\\n\\r\\t\\u0000\\u0085\\u2028\\u2029",
+		);
+	});
 });
 
 describe(isPathInside, () => {
