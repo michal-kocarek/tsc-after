@@ -118,7 +118,8 @@ jobs:
       - uses: ./.github/actions/prepare
       # Keep the locked build for the version check; the helper builds its snapshot separately.
       - run: pnpm build
-      - run: '"${TSC_AFTER_NODE_EXECUTABLE:-node}" bin/tsc-after.js --version'
+      - name: Print tsc-after version
+        run: '"${TSC_AFTER_NODE_EXECUTABLE:-node}" bin/tsc-after.js --version'
       - name: Unit and end-to-end tests
         run: |
           tests=(bash -c 'pnpm run test --run --coverage --coverage.reportsDirectory="$GITHUB_WORKSPACE/coverage"')
