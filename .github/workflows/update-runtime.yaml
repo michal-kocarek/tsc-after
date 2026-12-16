@@ -10,6 +10,9 @@ on:
 permissions:
   contents: read
 
+env:
+  FORCE_COLOR: 1
+
 concurrency:
   group: update-pnpm-runtime
   cancel-in-progress: false
