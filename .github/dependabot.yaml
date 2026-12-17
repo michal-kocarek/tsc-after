@@ -18,7 +18,7 @@ updates:
     schedule:
       day: tuesday
       interval: weekly
-      time: 09:00
+      time: "09:00"
       timezone: Europe/Prague
 
   - commit-message:
@@ -37,7 +37,7 @@ updates:
     schedule:
       day: tuesday
       interval: weekly
-      time: 09:00
+      time: "09:00"
       timezone: Europe/Prague
 
 version: 2
