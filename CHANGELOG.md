@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.2](https://github.com/michal-kocarek/tsc-after/compare/v1.0.1...v1.0.2) (2026-12-17)
+
+### Bug Fixes
+
+* clarify dry run help text ([#25](https://github.com/michal-kocarek/tsc-after/issues/25)) ([862bece](https://github.com/michal-kocarek/tsc-after/commit/862bece45b3161872fa3416a58bd478d2b3e33cf))
+* escape control characters in CLI output ([#37](https://github.com/michal-kocarek/tsc-after/issues/37)) ([120d6f3](https://github.com/michal-kocarek/tsc-after/commit/120d6f357fc4600e19478af2ab235653edf95319))
+
 ## [1.0.1](https://github.com/michal-kocarek/tsc-after/compare/v0.5.0...v1.0.1) (2026-11-22)
 
 ### ⚠ BREAKING CHANGES
