@@ -21,8 +21,8 @@ concurrency:
 
 permissions: {}
 
-env:
-  FORCE_COLOR: 1
+# root-level and job-level env and similar is not allowed
+# see https://github.com/ossf/scorecard-action#workflow-restrictions for more
 
 # Blocks all cache access. Supported by GitHub Actions since September 2026.
 cache-mode: none

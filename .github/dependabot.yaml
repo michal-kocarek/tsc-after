@@ -1,8 +1,10 @@
+# - cooldown - keep in sync with minimumReleaseAge in pnpm-workspace.yaml
+# - commit-message, cooldown, schedule - keep in sync among update categories
+# - do not use YAML aliases (&, *), Dependabot doesn't support them
 updates:
-  - # Keep this cooldown in sync with minimumReleaseAge in pnpm-workspace.yaml.
-    commit-message: &common-commit-message
+  - commit-message:
       prefix: chore
-    cooldown: &common-cooldown
+    cooldown:
       default-days: 7
     directory: /
     groups:
@@ -13,21 +15,29 @@ updates:
       # TypeScript stays locked until 7.1 is released publicly.
       - dependency-name: typescript
     package-ecosystem: npm
-    schedule: &common-schedule
+    schedule:
       day: tuesday
       interval: weekly
       time: 09:00
       timezone: Europe/Prague
-  - # Include composite actions; Dependabot does not scan them from / by default.
-    commit-message: *common-commit-message
-    cooldown: *common-cooldown
+
+  - commit-message:
+      prefix: chore
+    cooldown:
+      default-days: 7
     directories:
       - /
+      # Include composite actions; Dependabot does not scan them from / by default.
       - /.github/actions/*
     groups:
       github-actions:
         patterns:
           - "*"
     package-ecosystem: github-actions
-    schedule: *common-schedule
+    schedule:
+      day: tuesday
+      interval: weekly
+      time: 09:00
+      timezone: Europe/Prague
+
 version: 2
