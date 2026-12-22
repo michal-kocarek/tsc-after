@@ -18,15 +18,10 @@ It is tested against real `tsc` output on Linux and Windows, and has no dependen
 
 ## Why not `rm -rf dist && tsc`?
 
-Wiping `outDir` before every build (`rm -rf dist && tsc`, `rimraf dist && tsc`, or a `prebuild` script) is the usual fix for stale outputs.
-On GitHub, about 274,000 `package.json` files run `rm -rf dist`, and another 199,000 run `rimraf dist` (see [`market-research.md`](./docs/market-research.md)).
-
-`tsc-after` removes only stale outputs, so the rest of `outDir` stays in place:
-
-- **Incremental builds.** With `incremental` or `composite`, the `.tsbuildinfo` file and unchanged outputs survive, so `tsc` re-emits only what changed.
-- **Quiet file watchers.** IDEs, `node --watch`, nodemon, and test runners see only the files that changed.
-- **No empty `outDir`.** Dependent packages, dev servers, and IDE type checking never see missing outputs, even mid-build or after a failed build.
-  With `tsc && tsc-after`, cleanup runs only after `tsc` succeeds.
+- **No cleanup after a failed build.** With `tsc && tsc-after`, cleanup runs only after `tsc` succeeds.
+- **No wiped `outDir`.** Existing outputs aren't deleted before the build, so dependent packages, dev servers, and IDE type checking can continue to find them.
+- **Allow incremental builds.** With `incremental` or `composite`, the `.tsbuildinfo` file and unchanged outputs survive, so `tsc` re-emits only what changed.
+- **Quiet file watchers.** IDEs, `node --watch`, nodemon, and test runners avoid a full delete-and-recreate cycle.
 
 ## Install
 
@@ -87,7 +82,6 @@ Now that `outDir` survives between builds, turn on [`incremental`](https://www.t
 
 - **Checked against `tsc`.** [Tests](./src/__tests__/emittedLayouts.e2e.test.ts) compile real projects and compare what `tsc-after` keeps with `tsc --listEmittedFiles`.
 - **Tested where you run it.** [CI](./.github/workflows/ci.yaml) tests representative combinations of Linux, Windows, and supported Node.js and TypeScript versions.
-- **Published from CI.** GitHub Actions builds and publishes each release with [npm provenance](https://docs.npmjs.com/generating-provenance-statements), only after CI passes.
 - **Refuses rather than guesses.** It stops before changing any file when:
   - `outDir` is not set, or `noEmit` is enabled.
   - `outDir` or `declarationDir` is the current working directory or outside it, contains a source file of the project, or is reached through a symbolic link.
@@ -99,9 +93,9 @@ Now that `outDir` survives between builds, turn on [`incremental`](https://www.t
 
 ## Requirements
 
-- Node.js 16.19.0 or later.
-- TypeScript 4.2.4 through 6.x, or 7.1.2 through 7.x.
-- TypeScript 7.1 requires Node.js `^20.16.0 || >=22.3.0` for its compiler API.
+- TypeScript 4.2.4–6.x: minimum Node.js 16.19.
+- TypeScript 7.1.2–7.x: minimum Node.js 20.16.
+- Some Node.js releases are unsupported; see the [exact compatibility ranges](./.github/DEVELOPMENT.md#testing).
 
 ## Contributing
 
