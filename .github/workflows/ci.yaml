@@ -30,6 +30,9 @@ jobs:
       - name: Dedupe Check
         if: &prepared ${{ !cancelled() && steps.prepare.conclusion == 'success' }}
         run: pnpm dedupe --check
+      - name: Lint GitHub Actions
+        if: *prepared
+        run: pnpm lint:actions
       - name: Format Check
         if: *prepared
         run: pnpm format:check
