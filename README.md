@@ -79,22 +79,14 @@ Now that `outDir` survives between builds, turn on [`incremental`](https://www.t
 - `--help`, `-h`: Print the help message.
 - `--version`: Print the version.
 
-## Limitations
-
-`tsc-after` reads your tsconfig the way `tsc` does.
-This list covers only where it differs.
-
-- `--copy` doesn't support globs.
-- `outFile` is rejected, and project references are not followed.
-- TypeScript 7.1 compatibility is provisional until the final release.
-- TypeScript 7.1.1-rc requires Node.js `^20.16.0 || >=22.3.0` for its compiler API.
+**Note:** In tsconfig, `outFile` is rejected and `references` are not followed.
 
 ## Safety
 
 `tsc-after` deletes files, so it is built to be predictable:
 
 - **Checked against `tsc`.** [Tests](./src/__tests__/emittedLayouts.e2e.test.ts) compile real projects and compare what `tsc-after` keeps with `tsc --listEmittedFiles`.
-- **Tested where you run it.** [CI](./.github/workflows/ci.yaml) runs every test on Linux and Windows, on the oldest release of each supported Node.js line, and with TypeScript 4.2.4, 6.0.3, 7.1.0-beta, and 7.1.1-rc.
+- **Tested where you run it.** [CI](./.github/workflows/ci.yaml) tests representative combinations of Linux, Windows, and supported Node.js and TypeScript versions.
 - **Published from CI.** GitHub Actions builds and publishes each release with [npm provenance](https://docs.npmjs.com/generating-provenance-statements), only after CI passes.
 - **Refuses rather than guesses.** It stops before changing any file when:
   - `outDir` is not set, or `noEmit` is enabled.
@@ -108,7 +100,8 @@ This list covers only where it differs.
 ## Requirements
 
 - Node.js 16.19.0 or later.
-- TypeScript 4.2.4 through 7.x, excluding 7.0 (no API).
+- TypeScript 4.2.4 through 6.x, or 7.1.2 through 7.x.
+- TypeScript 7.1 requires Node.js `^20.16.0 || >=22.3.0` for its compiler API.
 
 ## Contributing
 

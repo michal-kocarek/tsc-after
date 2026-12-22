@@ -12,7 +12,7 @@ updates:
         dependency-type: development
     ignore:
       # Keep this ignore in sync with update.ignoreDeps in pnpm-workspace.yaml.
-      # TypeScript stays locked until 7.1 is released publicly.
+      # Keep TypeScript 6 as the default until development tools support TypeScript 7's API.
       - dependency-name: typescript
     package-ecosystem: npm
     schedule:

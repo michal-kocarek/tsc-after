@@ -6,7 +6,7 @@ import { UserError } from "../errors.ts";
 import {
 	TYPESCRIPT_4_2,
 	TYPESCRIPT_7_0,
-	TYPESCRIPT_7_1,
+	TYPESCRIPT_7_1_2,
 	typescriptVersion,
 } from "./version.ts";
 
@@ -26,9 +26,9 @@ export async function loadCompiler(): Promise<Compiler> {
 		return new TypeScriptPre7Compiler();
 	}
 
-	if (typescriptVersion < TYPESCRIPT_7_1) {
+	if (typescriptVersion < TYPESCRIPT_7_1_2) {
 		throw new UserError(
-			"TypeScript 7.0 is not supported. Use TypeScript 7.1 or later.",
+			"TypeScript 7 uses a new compiler API. The first stable release with the API required by tsc-after is 7.1.2; use TypeScript 7.1.2 or later.",
 		);
 	}
 
