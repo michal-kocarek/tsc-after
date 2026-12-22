@@ -3,6 +3,28 @@ import path from "node:path";
 
 import { isNodeErrorOf } from "./errors.ts";
 
+export type DirEntryKind =
+	"differentDevice" | "directory" | "file" | "symbolicLink" | "unknown";
+
+export function classifyDirEntry(
+	stat: Pick<fs.Stats, "dev" | "isDirectory" | "isFile" | "isSymbolicLink">,
+	parentStat: Pick<fs.Stats, "dev">,
+): DirEntryKind {
+	if (stat.dev !== parentStat.dev) {
+		return "differentDevice";
+	}
+	if (stat.isSymbolicLink()) {
+		return "symbolicLink";
+	}
+	if (stat.isFile()) {
+		return "file";
+	}
+	if (stat.isDirectory()) {
+		return "directory";
+	}
+	return "unknown";
+}
+
 export function displayPath(cwd: string, filePath: string): string {
 	return escapeControlCharacters(path.relative(cwd, filePath) || ".");
 }

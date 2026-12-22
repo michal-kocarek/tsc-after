@@ -2,10 +2,37 @@ import path from "node:path";
 import { describe, it } from "vitest";
 
 import {
+	classifyDirEntry,
 	displayPath,
 	isPathInside,
 	normalizedAncestorDirPaths,
 } from "../paths.ts";
+
+describe(classifyDirEntry, () => {
+	it("classifies entries by device and type", ({ expect }) => {
+		const parentStat = { dev: 1 };
+		const stat = {
+			dev: 1,
+			isDirectory: () => false,
+			isFile: () => false,
+			isSymbolicLink: () => false,
+		};
+
+		expect(
+			classifyDirEntry({ ...stat, dev: 2, isFile: () => true }, parentStat),
+		).toBe("differentDevice");
+		expect(
+			classifyDirEntry({ ...stat, isSymbolicLink: () => true }, parentStat),
+		).toBe("symbolicLink");
+		expect(classifyDirEntry({ ...stat, isFile: () => true }, parentStat)).toBe(
+			"file",
+		);
+		expect(
+			classifyDirEntry({ ...stat, isDirectory: () => true }, parentStat),
+		).toBe("directory");
+		expect(classifyDirEntry(stat, parentStat)).toBe("unknown");
+	});
+});
 
 describe(displayPath, () => {
 	it("returns a dot for the current working directory", ({ expect }) => {

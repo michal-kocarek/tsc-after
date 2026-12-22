@@ -46,7 +46,7 @@ In `package.json`, replace the clean-then-compile command:
 ```
 
 > **Important:** If another tool or a script also writes into `outDir` or `declarationDir`, `tsc-after` removes those files as stale, because `tsc` doesn't emit them.
-> Point such tools at another directory, or bring single files in with `--copy`.
+> Point such tools at another directory, or bring their files in with `--copy`.
 
 Try it first with `--dry`, which lists what would be removed without changing any files:
 
@@ -71,9 +71,10 @@ Now that `outDir` survives between builds, turn on [`incremental`](https://www.t
 - `--project`, `-p`: Use the project given the path to its configuration file, or to a directory with a `tsconfig.json`.
 - `--dry`, `-d`: Preview removals and copies without changing files.
 - `--verbose`: Enable verbose logging of removed, copied, and skipped entries.
-- `--copy <source>:<destination>`: Copy a file to a path relative to `outDir`.
+- `--copy <source>:<destination>`: Copy a file, or the files in a directory, to a path relative to `outDir`.
   The source is relative to the current working directory.
-  Repeat the flag to copy more files.
+  Files whose size and modification time match the source are skipped; copies keep the source's modification time.
+  Repeat the flag to copy more files or directories.
 - `--noClean`: Skip cleanup and only run `--copy`.
 - `--help`, `-h`: Print the help message.
 - `--version`: Print the version.
@@ -83,7 +84,7 @@ Now that `outDir` survives between builds, turn on [`incremental`](https://www.t
 `tsc-after` reads your tsconfig the way `tsc` does.
 This list covers only where it differs.
 
-- `--copy` copies single files, not globs or directories.
+- `--copy` doesn't support globs.
 - `outFile` is rejected, and project references are not followed.
 - TypeScript 7.1 compatibility is provisional until the final release.
 - TypeScript 7.1.1-rc requires Node.js `^20.16.0 || >=22.3.0` for its compiler API.
@@ -98,7 +99,7 @@ This list covers only where it differs.
 - **Refuses rather than guesses.** It stops before changing any file when:
   - `outDir` is not set, or `noEmit` is enabled.
   - `outDir` or `declarationDir` is the current working directory or outside it, contains a source file of the project, or is reached through a symbolic link.
-  - A `--copy` source is not a regular file inside the current working directory, or lies inside `outDir` or `declarationDir`.
+  - A `--copy` source must be a regular file or directory inside the current working directory and must not overlap `outDir` or `declarationDir`; directory sources must not contain symbolic links, special entries, or entries on another device.
   - A `--copy` destination leaves `outDir`, or would be written through a symbolic link.
   - The `--project` path is outside the current working directory.
   - `--project` is omitted and the current working directory has no `tsconfig.json`.

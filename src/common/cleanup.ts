@@ -5,6 +5,7 @@ import type { Project } from "./project.ts";
 
 import { assertUnreachable, isNodeErrorOf, UserError } from "./errors.ts";
 import {
+	classifyDirEntry,
 	displayPath,
 	isPathInside,
 	lstatIfExists,
@@ -47,6 +48,12 @@ type Verdict =
  * A path inside outDir always belongs to outDir, even when outDir is nested in
  * declarationDir.
  */
+interface CleanupReadOptions {
+	getKeepReason: (filePath: string) => SkipReason | undefined;
+	isCopyDestinationDir: (dirPath: string) => boolean;
+	isDirOwnedElsewhere: (dirPath: string) => boolean | undefined;
+}
+
 export function planCleanup(
 	project: Pick<
 		Project,
@@ -120,12 +127,6 @@ export function planCleanup(
  * Removes what the plan marks for removal, contents before their directories.
  * Returns the plan's verdicts, with a busy cleanup root reported as skipped.
  */
-interface CleanupReadOptions {
-	getKeepReason: (filePath: string) => SkipReason | undefined;
-	isCopyDestinationDir: (dirPath: string) => boolean;
-	isDirOwnedElsewhere: (dirPath: string) => boolean | undefined;
-}
-
 export function applyCleanup(
 	plan: CleanupPlan,
 	{ dry }: { dry: boolean },
@@ -284,65 +285,65 @@ function readCleanupRoot(
 		for (const child of fs.readdirSync(dirPath).sort()) {
 			const fullPath = path.join(dirPath, child);
 			const fullPathStat = fs.lstatSync(fullPath);
+			const kind = classifyDirEntry(fullPathStat, stat);
 
-			if (fullPathStat.dev !== stat.dev) {
-				verdicts.push({
-					path: fullPath,
-					reason: "different device",
-					type: "skipped",
-				});
-				dirIsEmpty = false;
-				continue;
-			}
-
-			if (fullPathStat.isSymbolicLink()) {
-				verdicts.push({
-					path: fullPath,
-					reason: "symbolic link",
-					type: "skipped",
-				});
-				dirIsEmpty = false;
-				continue;
-			}
-
-			if (fullPathStat.isFile()) {
-				const keepReason = getKeepReason(fullPath);
-				if (keepReason !== undefined) {
+			switch (kind) {
+				case "differentDevice":
 					verdicts.push({
 						path: fullPath,
-						reason: keepReason,
+						reason: "different device",
 						type: "skipped",
 					});
 					dirIsEmpty = false;
 					continue;
+				case "symbolicLink":
+					verdicts.push({
+						path: fullPath,
+						reason: "symbolic link",
+						type: "skipped",
+					});
+					dirIsEmpty = false;
+					continue;
+				case "file": {
+					const keepReason = getKeepReason(fullPath);
+					if (keepReason !== undefined) {
+						verdicts.push({
+							path: fullPath,
+							reason: keepReason,
+							type: "skipped",
+						});
+						dirIsEmpty = false;
+						continue;
+					}
+					verdicts.push({ path: fullPath, type: "removeFile" });
+					continue;
 				}
-
-				verdicts.push({ path: fullPath, type: "removeFile" });
-				continue;
-			}
-
-			if (fullPathStat.isDirectory()) {
-				const isRemovedElsewhere = isDirOwnedElsewhere(fullPath);
-				if (isRemovedElsewhere !== undefined) {
-					if (!isRemovedElsewhere) {
+				case "directory": {
+					const isRemovedElsewhere = isDirOwnedElsewhere(fullPath);
+					if (isRemovedElsewhere !== undefined) {
+						if (!isRemovedElsewhere) {
+							dirIsEmpty = false;
+						}
+						continue;
+					}
+					const childVerdicts = readDir(fullPath);
+					verdicts.push(...childVerdicts);
+					if (childVerdicts.some((verdict) => verdict.type === "skipped")) {
 						dirIsEmpty = false;
 					}
 					continue;
 				}
-				const childVerdicts = readDir(fullPath);
-				verdicts.push(...childVerdicts);
-				if (childVerdicts.some((verdict) => verdict.type === "skipped")) {
+				case "unknown":
+					verdicts.push({
+						path: fullPath,
+						reason: "unknown file type",
+						type: "skipped",
+					});
 					dirIsEmpty = false;
-				}
-				continue;
+					continue;
+				default:
+					assertUnreachable(kind);
 			}
-
-			verdicts.push({
-				path: fullPath,
-				reason: "unknown file type",
-				type: "skipped",
-			});
-			dirIsEmpty = false;
 		}
 
 		if (isCopyDestinationDir(dirPath)) {

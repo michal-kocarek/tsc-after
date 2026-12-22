@@ -32,7 +32,11 @@ Runtime compiler work is limited to parsing configuration and building a program
   Check new output text against existing wording before adding it, since example strings in plans or issues are illustrations rather than specifications.
 
 Cleanup removes only regular files and the directories it leaves empty; it skips symbolic links and entries on other devices inside a cleanup root.
-`README.md` leaves these rare cases out.
+Directory copy planning refuses the symbolic links, entries on other devices, and unknown entries that cleanup skips.
+`README.md` leaves the cleanup-specific rare cases out.
+
+A copy is up to date when its size matches and its modified time differs from the source's by less than 1 ms.
+`applyCopy` preserves source access and modified times with `utimesSync` in seconds; old destinations are recopied once after upgrading, while coarse-time file systems can cause repeated copies.
 
 ## Building
 
