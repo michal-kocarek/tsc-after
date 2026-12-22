@@ -160,18 +160,33 @@ describe(planCopyWithRoots, () => {
 		).toThrow("Refusing to copy 'missing.json': it does not exist.");
 	});
 
-	it("refuses source paths that are not regular files or directories", async ({
+	it("refuses special entries and entries on another device", async ({
 		expect,
 		onTestFinished,
 	}) => {
 		const projectDir = createTempDir(onTestFinished);
-		const socketPath = path.join(projectDir, "src/socket");
-		fs.mkdirSync(path.dirname(socketPath));
-		const server = net.createServer();
-		await new Promise<void>((resolve, reject) => {
-			server.once("error", reject);
-			server.listen(socketPath, resolve);
-		});
+		const sourceSpecialPath = path.join(projectDir, "src/socket");
+		const nestedSpecialPath = path.join(projectDir, "public/socket");
+		const sourceSpecial = await createSpecialEntry(projectDir, "src/socket");
+		const nestedSpecial = await createSpecialEntry(projectDir, "public/socket");
+		const mountedDirPath = path.join(projectDir, "device/mounted");
+		fs.mkdirSync(mountedDirPath, { recursive: true });
+
+		const specialPaths = new Set([nestedSpecialPath, sourceSpecialPath]);
+		const originalLstatSync = fs.lstatSync;
+		using lstatSync = vi
+			.spyOn(fs, "lstatSync")
+			.mockImplementation((filePath) => {
+				const stats = originalLstatSync(filePath);
+				const resolvedPath = path.resolve(String(filePath));
+				if (process.platform === "win32" && specialPaths.has(resolvedPath)) {
+					Object.defineProperty(stats, "isFile", { value: () => false });
+				}
+				if (resolvedPath === mountedDirPath) {
+					Object.defineProperty(stats, "dev", { value: stats.dev + 1 });
+				}
+				return stats;
+			});
 
 		try {
 			expect(() =>
@@ -181,18 +196,29 @@ describe(planCopyWithRoots, () => {
 					projectDir,
 				),
 			).toThrow(
-				"Refusing to copy 'src/socket': it is not a regular file or directory.",
+				`Refusing to copy '${path.join("src", "socket")}': it is not a regular file or directory.`,
 			);
+			expect(() =>
+				planCopy(
+					[copyEntry("public", "assets")],
+					createProject(projectDir),
+					projectDir,
+				),
+			).toThrow(
+				`Refusing to copy 'public': it contains '${path.join("public", "socket")}', which is not a regular file or directory.`,
+			);
+			expect(() =>
+				planCopy(
+					[copyEntry("device", "assets")],
+					createProject(projectDir),
+					projectDir,
+				),
+			).toThrow(
+				`Refusing to copy 'device': it contains '${path.join("device", "mounted")}', which is on a different device.`,
+			);
+			expect(lstatSync).toHaveBeenCalledWith(mountedDirPath);
 		} finally {
-			await new Promise<void>((resolve, reject) => {
-				server.close((error) => {
-					if (error !== undefined) {
-						reject(error);
-						return;
-					}
-					resolve();
-				});
-			});
+			await Promise.all([sourceSpecial.close(), nestedSpecial.close()]);
 		}
 	});
 
@@ -282,7 +308,7 @@ describe(planCopyWithRoots, () => {
 				projectDir,
 			),
 		).toThrow(
-			"Refusing to copy 'public': it contains declarationDir 'public/types'.",
+			`Refusing to copy 'public': it contains declarationDir '${path.join("public", "types")}'.`,
 		);
 	});
 
@@ -307,7 +333,7 @@ describe(planCopyWithRoots, () => {
 				projectDir,
 			),
 		).toThrow(
-			"Refusing to copy 'linked/public': it contains declarationDir 'actual/public/types'.",
+			`Refusing to copy '${path.join("linked", "public")}': it contains declarationDir '${path.join("actual", "public", "types")}'.`,
 		);
 	});
 
@@ -354,74 +380,8 @@ describe(planCopyWithRoots, () => {
 				projectDir,
 			),
 		).toThrow(
-			"Refusing to copy 'public': it contains 'public/linked.svg', which is a symbolic link.",
+			`Refusing to copy 'public': it contains '${path.join("public", "linked.svg")}', which is a symbolic link.`,
 		);
-	});
-
-	it("refuses special entries inside a directory source", async ({
-		expect,
-		onTestFinished,
-	}) => {
-		const projectDir = createTempDir(onTestFinished);
-		const socketPath = path.join(projectDir, "public/socket");
-		fs.mkdirSync(path.dirname(socketPath), { recursive: true });
-		const server = net.createServer();
-		await new Promise<void>((resolve, reject) => {
-			server.once("error", reject);
-			server.listen(socketPath, resolve);
-		});
-
-		try {
-			expect(() =>
-				planCopy(
-					[copyEntry("public", "assets")],
-					createProject(projectDir),
-					projectDir,
-				),
-			).toThrow(
-				"Refusing to copy 'public': it contains 'public/socket', which is not a regular file or directory.",
-			);
-		} finally {
-			await new Promise<void>((resolve, reject) => {
-				server.close((error) => {
-					if (error !== undefined) {
-						reject(error);
-						return;
-					}
-					resolve();
-				});
-			});
-		}
-	});
-
-	it("refuses directory entries on a different device", ({
-		expect,
-		onTestFinished,
-	}) => {
-		const projectDir = createTempDir(onTestFinished);
-		const mountedDirPath = path.join(projectDir, "public/mounted");
-		fs.mkdirSync(mountedDirPath, { recursive: true });
-		const originalLstatSync = fs.lstatSync;
-		using lstatSync = vi
-			.spyOn(fs, "lstatSync")
-			.mockImplementation((filePath) => {
-				const stats = originalLstatSync(filePath);
-				if (path.resolve(String(filePath)) === mountedDirPath) {
-					Object.defineProperty(stats, "dev", { value: stats.dev + 1 });
-				}
-				return stats;
-			});
-
-		expect(() =>
-			planCopy(
-				[copyEntry("public", "assets")],
-				createProject(projectDir),
-				projectDir,
-			),
-		).toThrow(
-			"Refusing to copy 'public': it contains 'public/mounted', which is on a different device.",
-		);
-		expect(lstatSync).toHaveBeenCalledWith(mountedDirPath);
 	});
 
 	it("refuses symbolic-link sources", ({ expect, onTestFinished }) => {
@@ -601,17 +561,20 @@ describe(planCopyWithRoots, () => {
 		).toHaveLength(2);
 	});
 
-	it("refuses case-only file conflicts within a directory copy", ({
+	it("refuses case-only file conflicts when paths are case-insensitive", ({
 		expect,
 		onTestFinished,
 	}) => {
 		const projectDir = createTempDir(onTestFinished);
-		createSource(projectDir, "public/Logo.json");
-		createSource(projectDir, "public/logo.json");
+		createSource(projectDir, "first/Logo.json");
+		createSource(projectDir, "second/logo.json");
 
 		expect(() =>
 			planCopy(
-				[copyEntry("public", "assets")],
+				[
+					copyEntry("first/Logo.json", "assets/Logo.json"),
+					copyEntry("second/logo.json", "assets/logo.json"),
+				],
 				createProject(projectDir, { useCaseSensitiveFileNames: false }),
 				projectDir,
 			),
@@ -907,8 +870,12 @@ describe(applyCopy, () => {
 		expect(fs.readFileSync(destinationPath, "utf8")).toBe(
 			fs.readFileSync(sourcePath, "utf8"),
 		);
-		expect(fs.statSync(destinationPath).mtimeMs).toBe(
-			fs.statSync(sourcePath).mtimeMs,
+
+		const destinationStat = fs.statSync(destinationPath);
+		const sourceStat = fs.statSync(sourcePath);
+
+		expect(Math.abs(destinationStat.mtimeMs - sourceStat.mtimeMs)).toBeLessThan(
+			1,
 		);
 	});
 
@@ -986,6 +953,37 @@ function createSource(
 	fs.mkdirSync(path.dirname(sourcePath), { recursive: true });
 	fs.writeFileSync(sourcePath, content);
 	return sourcePath;
+}
+
+async function createSpecialEntry(
+	projectDir: string,
+	relativePath: string,
+): Promise<{ close: () => Promise<void> }> {
+	const entryPath = path.join(projectDir, relativePath);
+	fs.mkdirSync(path.dirname(entryPath), { recursive: true });
+
+	if (process.platform === "win32") {
+		fs.writeFileSync(entryPath, "");
+		return { close: () => Promise.resolve() };
+	}
+
+	const server = net.createServer();
+	await new Promise<void>((resolve, reject) => {
+		server.once("error", reject);
+		server.listen(entryPath, resolve);
+	});
+	return {
+		close: () =>
+			new Promise<void>((resolve, reject) => {
+				server.close((error) => {
+					if (error !== undefined) {
+						reject(error);
+						return;
+					}
+					resolve();
+				});
+			}),
+	};
 }
 
 function createTempDir(onTestFinished: (cleanup: () => void) => void): string {

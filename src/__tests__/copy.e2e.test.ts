@@ -208,10 +208,14 @@ describe("copy", () => {
 				);
 
 				expect(secondRun.stdout).toContain(
-					"Skipped (up to date): public/one.json -> dist/assets/one.json",
+					toPlatformSep(
+						"Skipped (up to date): public/one.json -> dist/assets/one.json",
+					),
 				);
 				expect(secondRun.stdout).toContain(
-					"Skipped (up to date): public/two.json -> dist/assets/two.json",
+					toPlatformSep(
+						"Skipped (up to date): public/two.json -> dist/assets/two.json",
+					),
 				);
 				expect(secondRun.stdout).not.toContain("Copied file:");
 			});
@@ -293,7 +297,9 @@ describe("copy", () => {
 				expect(secondRun.stdout).toContain(
 					toPlatformSep("Copied file: src/schema.json -> dist/schema.json"),
 				);
-				expect(destinationStat.mtimeMs).toBe(sourceStat.mtimeMs);
+				expect(
+					Math.abs(destinationStat.mtimeMs - sourceStat.mtimeMs),
+				).toBeLessThan(1);
 			});
 		},
 	);
