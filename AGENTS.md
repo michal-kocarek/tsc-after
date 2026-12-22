@@ -92,6 +92,9 @@ Before naming something new, check for an existing term in `pnpm typecheck --hel
 - Tests fail on any console output (`console-fail-test`).
   To test printed output, spy on the console method and capture it: `using log = vi.spyOn(console, "log").mockReturnValue();`.
 - Test files are isolated (own modules and globals); tests within a file run concurrently (`sequence.concurrent`).
+- Keep spies on shared APIs synchronous: an `await` while installed can expose the mock to concurrent tests or let another test restore it.
+  Put asynchronous spy tests in a separate file with sequential tests.
+- Keep platform-specific scenarios in separate tests using `it.skipIf`; keep platform-independent checks runnable everywhere.
 - For snapshots of CLI output, strip colors with `stripVTControlCharacters` from `node:util`.
 - `CI=1` is set, so Vitest won't write new snapshots; create or update them explicitly with `vitest run -u` and review the result.
 

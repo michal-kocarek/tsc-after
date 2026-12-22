@@ -160,35 +160,67 @@ describe(planCopyWithRoots, () => {
 		).toThrow("Refusing to copy 'missing.json': it does not exist.");
 	});
 
-	it("refuses special entries and entries on another device", async ({
-		expect,
-		onTestFinished,
-	}) => {
-		const projectDir = createTempDir(onTestFinished);
-		const sourceSpecialPath = path.join(projectDir, "src/socket");
-		const nestedSpecialPath = path.join(projectDir, "public/socket");
-		const sourceSpecial = await createSpecialEntry(projectDir, "src/socket");
-		const nestedSpecial = await createSpecialEntry(projectDir, "public/socket");
-		const mountedDirPath = path.join(projectDir, "device/mounted");
-		fs.mkdirSync(mountedDirPath, { recursive: true });
+	it.skipIf(process.platform === "win32")(
+		"refuses Unix socket sources and nested entries",
+		async ({ expect, onTestFinished }) => {
+			const projectDir = createTempDir(onTestFinished);
+			const specialEntries: { close: () => Promise<void> }[] = [];
 
-		const specialPaths = new Set([nestedSpecialPath, sourceSpecialPath]);
-		const originalLstatSync = fs.lstatSync;
-		using lstatSync = vi
-			.spyOn(fs, "lstatSync")
-			.mockImplementation((filePath) => {
-				const stats = originalLstatSync(filePath);
-				const resolvedPath = path.resolve(String(filePath));
-				if (process.platform === "win32" && specialPaths.has(resolvedPath)) {
-					Object.defineProperty(stats, "isFile", { value: () => false });
-				}
-				if (resolvedPath === mountedDirPath) {
-					Object.defineProperty(stats, "dev", { value: stats.dev + 1 });
-				}
-				return stats;
-			});
+			try {
+				const sourceSpecial = await createUnixSocketEntry(
+					projectDir,
+					"src/socket",
+				);
+				specialEntries.push(sourceSpecial);
+				const nestedSpecial = await createUnixSocketEntry(
+					projectDir,
+					"public/socket",
+				);
+				specialEntries.push(nestedSpecial);
 
-		try {
+				expect(() =>
+					planCopy(
+						[copyEntry("src/socket", "schema.json")],
+						createProject(projectDir),
+						projectDir,
+					),
+				).toThrow(
+					`Refusing to copy '${path.join("src", "socket")}': it is not a regular file or directory.`,
+				);
+				expect(() =>
+					planCopy(
+						[copyEntry("public", "assets")],
+						createProject(projectDir),
+						projectDir,
+					),
+				).toThrow(
+					`Refusing to copy 'public': it contains '${path.join("public", "socket")}', which is not a regular file or directory.`,
+				);
+			} finally {
+				await Promise.all(specialEntries.map(({ close }) => close()));
+			}
+		},
+	);
+
+	it.skipIf(process.platform !== "win32")(
+		"refuses simulated Windows special sources and nested entries",
+		({ expect, onTestFinished }) => {
+			const projectDir = createTempDir(onTestFinished);
+			const sourceSpecialPath = createSource(projectDir, "src/socket");
+			const nestedSpecialPath = createSource(projectDir, "public/socket");
+			const specialPaths = new Set([nestedSpecialPath, sourceSpecialPath]);
+			const originalLstatSync = fs.lstatSync;
+			// Keep this shared fs mock synchronous; yielding could expose it to concurrent tests.
+			using lstatSync = vi
+				.spyOn(fs, "lstatSync")
+				.mockImplementation((filePath) => {
+					const stats = originalLstatSync(filePath);
+					if (specialPaths.has(path.resolve(String(filePath)))) {
+						Object.defineProperty(stats, "isFile", { value: () => false });
+					}
+					return stats;
+				});
+
 			expect(() =>
 				planCopy(
 					[copyEntry("src/socket", "schema.json")],
@@ -207,19 +239,37 @@ describe(planCopyWithRoots, () => {
 			).toThrow(
 				`Refusing to copy 'public': it contains '${path.join("public", "socket")}', which is not a regular file or directory.`,
 			);
-			expect(() =>
-				planCopy(
-					[copyEntry("device", "assets")],
-					createProject(projectDir),
-					projectDir,
-				),
-			).toThrow(
-				`Refusing to copy 'device': it contains '${path.join("device", "mounted")}', which is on a different device.`,
-			);
-			expect(lstatSync).toHaveBeenCalledWith(mountedDirPath);
-		} finally {
-			await Promise.all([sourceSpecial.close(), nestedSpecial.close()]);
-		}
+			expect(lstatSync).toHaveBeenCalledWith(sourceSpecialPath);
+			expect(lstatSync).toHaveBeenCalledWith(nestedSpecialPath);
+		},
+	);
+
+	it("refuses entries on another device", ({ expect, onTestFinished }) => {
+		const projectDir = createTempDir(onTestFinished);
+		const mountedDirPath = path.join(projectDir, "device/mounted");
+		fs.mkdirSync(mountedDirPath, { recursive: true });
+		const originalLstatSync = fs.lstatSync;
+		// Keep this shared fs mock synchronous; yielding could expose it to concurrent tests.
+		using lstatSync = vi
+			.spyOn(fs, "lstatSync")
+			.mockImplementation((filePath) => {
+				const stats = originalLstatSync(filePath);
+				if (path.resolve(String(filePath)) === mountedDirPath) {
+					Object.defineProperty(stats, "dev", { value: stats.dev + 1 });
+				}
+				return stats;
+			});
+
+		expect(() =>
+			planCopy(
+				[copyEntry("device", "assets")],
+				createProject(projectDir),
+				projectDir,
+			),
+		).toThrow(
+			`Refusing to copy 'device': it contains '${path.join("device", "mounted")}', which is on a different device.`,
+		);
+		expect(lstatSync).toHaveBeenCalledWith(mountedDirPath);
 	});
 
 	it("maps directory files below the destination and outDir itself", ({
@@ -955,18 +1005,22 @@ function createSource(
 	return sourcePath;
 }
 
-async function createSpecialEntry(
+function createTempDir(onTestFinished: (cleanup: () => void) => void): string {
+	const projectDir = realpath(
+		fs.mkdtempSync(path.join(os.tmpdir(), "tsc-after-copy-")),
+	);
+	onTestFinished(() => {
+		fs.rmSync(projectDir, { force: true, recursive: true });
+	});
+	return projectDir;
+}
+
+async function createUnixSocketEntry(
 	projectDir: string,
 	relativePath: string,
 ): Promise<{ close: () => Promise<void> }> {
 	const entryPath = path.join(projectDir, relativePath);
 	fs.mkdirSync(path.dirname(entryPath), { recursive: true });
-
-	if (process.platform === "win32") {
-		fs.writeFileSync(entryPath, "");
-		return { close: () => Promise.resolve() };
-	}
-
 	const server = net.createServer();
 	await new Promise<void>((resolve, reject) => {
 		server.once("error", reject);
@@ -984,16 +1038,6 @@ async function createSpecialEntry(
 				});
 			}),
 	};
-}
-
-function createTempDir(onTestFinished: (cleanup: () => void) => void): string {
-	const projectDir = realpath(
-		fs.mkdtempSync(path.join(os.tmpdir(), "tsc-after-copy-")),
-	);
-	onTestFinished(() => {
-		fs.rmSync(projectDir, { force: true, recursive: true });
-	});
-	return projectDir;
 }
 
 function planCopy(
