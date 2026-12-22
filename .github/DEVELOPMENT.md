@@ -113,15 +113,18 @@ TSC_AFTER_NODE_EXECUTABLE=/path/to/node TSC_AFTER_EXPECTED_NODE_VERSION=18.11.0 
 ```
 
 The supported ranges live in `package.json`.
-The Node.js floor is `^16.19.0 || >=18.11.0`, where `util.parseArgs()` gained `default`, so Node.js 17 and 18.0 through 18.10 are unsupported.
-The TypeScript peer range is `>=4.2.4 <7 || 7.1.1-rc || >=7.1.0-beta <8`.
-TypeScript 7.1.1-rc uses `process.getBuiltinModule`, available from Node.js 20.16.0 and 22.3.0; Node.js 21 does not provide it.
+The CLI uses [`util.parseArgs()`'s `default` option](https://nodejs.org/api/util.html#utilparseargsconfig), added in Node.js 16.19.0 and 18.11.0; this is why the Node.js range is `^16.19.0 || >=18.11.0` and excludes Node.js 17 and 18.0 through 18.10.
+The TypeScript peer range is `>=4.2.4 <7 || >=7.1.2 <8`.
+TypeScript 7.1.2 uses [`process.getBuiltinModule`](https://nodejs.org/api/process.html#processgetbuiltinmoduleid), added in Node.js 20.16.0 and 22.3.0; Node.js 21 and 22.0 through 22.2 do not provide it.
+Although TypeScript 7.1.2 declares Node.js `>=16.20.0`, its `tsc` entrypoint and synchronous API fail on Node.js 16.20.2; its supported runtime range is `^20.16.0 || >=22.3.0`.
+These are API availability and runtime requirements, not a policy against odd-numbered Node.js lines; reconsider the exclusions if the CLI or compiler requirements change.
+Keep TypeScript 6 as the default development compiler while typechecking and lint tooling still require TypeScript's pre-7 API.
 TypeScript 4.2 is the oldest supported minor because earlier versions compute output paths differently without `rootDir`; 4.2.4 is the latest patch of that release line.
 `README.md` gives users only a summary of these ranges; keep the exact bounds and their reasons here.
 
 Every entry of the CI test job runs the full unit and end-to-end suites together with coverage.
 The entries cover the locked TypeScript on Ubuntu and Windows, and on the lowest supported version of each Node.js line.
-They also cover TypeScript 4.2.4 on Node.js 16.19.0, TypeScript 7.1.0-beta on the development runtime, and TypeScript 7.1.1-rc on Node.js 22.3.0, the development runtime, and Windows.
+They also cover TypeScript 4.2.4 on Node.js 16.19.0 and TypeScript 7.1.2 on Node.js 20.16.0 and 22.3.0, the development runtime, and Windows.
 Vitest always runs on the development runtime from `package.json`; the Node.js entry selects the Node.js that runs `tsc` and `tsc-after`.
 See the comments in `.github/workflows/ci.yaml` for the pairing rationale and the source of truth for the matrix.
 The `main branch required checks` ruleset requires `CI Gate` and `Conventional title`; `CI Gate` fails unless every job in its `needs` succeeds, so add each CI job that should block merging to its `needs` instead of listing it in the ruleset.

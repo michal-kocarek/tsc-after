@@ -10,7 +10,7 @@ lockfile:
 
 # Keep in sync with the npm cooldown in .github/dependabot.yaml.
 minimumReleaseAge: 10080
-# Allow only versions already in the lockfile before the age window increased; pnpm prunes these when they leave the lockfile.
+# Keep exceptions exact; pnpm prunes them when they leave the lockfile.
 minimumReleaseAgeExclude:
   - "@babel/helper-string-parser@7.29.15"
   - "@babel/parser@7.29.15"
@@ -33,6 +33,27 @@ minimumReleaseAgeExclude:
   - "@pnpm/exe.netbsd-x64@12.30.1"
   - "@pnpm/exe.win32-arm64@12.30.1"
   - "@pnpm/exe.win32-x64@12.30.1"
+  - "@typescript/typescript-aix-ppc64@7.1.2"
+  - "@typescript/typescript-android-arm64@7.1.2"
+  - "@typescript/typescript-darwin-arm64@7.1.2"
+  - "@typescript/typescript-darwin-x64@7.1.2"
+  - "@typescript/typescript-freebsd-arm64@7.1.2"
+  - "@typescript/typescript-freebsd-x64@7.1.2"
+  - "@typescript/typescript-linux-arm64@7.1.2"
+  - "@typescript/typescript-linux-arm@7.1.2"
+  - "@typescript/typescript-linux-loong64@7.1.2"
+  - "@typescript/typescript-linux-mips64el@7.1.2"
+  - "@typescript/typescript-linux-ppc64@7.1.2"
+  - "@typescript/typescript-linux-riscv64@7.1.2"
+  - "@typescript/typescript-linux-s390x@7.1.2"
+  - "@typescript/typescript-linux-x64@7.1.2"
+  - "@typescript/typescript-netbsd-arm64@7.1.2"
+  - "@typescript/typescript-netbsd-x64@7.1.2"
+  - "@typescript/typescript-openbsd-arm64@7.1.2"
+  - "@typescript/typescript-openbsd-x64@7.1.2"
+  - "@typescript/typescript-sunos-x64@7.1.2"
+  - "@typescript/typescript-win32-arm64@7.1.2"
+  - "@typescript/typescript-win32-x64@7.1.2"
   - "@vitest/istanbul-lib-coverage@2.1.1"
   - "@vitest/istanbul-lib-report@2.1.1"
   - cac@7.1.1
@@ -46,6 +67,7 @@ minimumReleaseAgeExclude:
   - socks@2.8.11
   - source-map-js@1.2.4
   - tinybench@6.2.4
+  - typescript@7.1.2
   - unbash@6.0.5
 minimumReleaseAgeExcludePrune: true
 
@@ -61,5 +83,5 @@ update:
   githubActions: true
   ignoreDeps:
     # Keep in sync with the npm ignore in .github/dependabot.yaml.
-    # TypeScript stays locked until 7.1 is released publicly.
+    # Keep TypeScript 6 as the default until development tools support TypeScript 7's API.
     - typescript
