@@ -1,16 +1,56 @@
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { describe, it } from "vitest";
+import { describe, it, vi } from "vitest";
 
 import { resolveCleanupRoots } from "../cleanup.ts";
 import {
 	applyCopy,
 	type CopyEntry,
+	isFileUpToDate,
 	parseCopyEntry,
 	planCopy as planCopyWithRoots,
 } from "../copy.ts";
 import { realpath } from "../paths.ts";
+
+describe(isFileUpToDate, () => {
+	it("matches equal sizes and modification times", ({ expect }) => {
+		expect(
+			isFileUpToDate({ mtimeMs: 1000, size: 12 }, { mtimeMs: 1000, size: 12 }),
+		).toBe(true);
+	});
+
+	it("accepts a modification-time difference below 1 ms", ({ expect }) => {
+		expect(
+			isFileUpToDate(
+				{ mtimeMs: 1000, size: 12 },
+				{ mtimeMs: 1000.5, size: 12 },
+			),
+		).toBe(true);
+		expect(
+			isFileUpToDate(
+				{ mtimeMs: 1000.5, size: 12 },
+				{ mtimeMs: 1000, size: 12 },
+			),
+		).toBe(true);
+	});
+
+	it("rejects a modification-time difference of 1 ms", ({ expect }) => {
+		expect(
+			isFileUpToDate({ mtimeMs: 1000, size: 12 }, { mtimeMs: 1001, size: 12 }),
+		).toBe(false);
+		expect(
+			isFileUpToDate({ mtimeMs: 1001, size: 12 }, { mtimeMs: 1000, size: 12 }),
+		).toBe(false);
+	});
+
+	it("rejects different sizes", ({ expect }) => {
+		expect(
+			isFileUpToDate({ mtimeMs: 1000, size: 12 }, { mtimeMs: 1000, size: 13 }),
+		).toBe(false);
+	});
+});
 
 describe(parseCopyEntry, () => {
 	it("splits at the last colon", ({ expect }) => {
@@ -96,13 +136,15 @@ describe(planCopyWithRoots, () => {
 		const projectDir = createTempDir(onTestFinished);
 		createSource(projectDir);
 
-		expect(() =>
-			planCopy(
-				[copyEntry("src/schema.json", "assets/")],
-				createProject(projectDir),
-				projectDir,
-			),
-		).toThrow("destination must be a file path");
+		for (const destination of ["assets/", "assets\\"]) {
+			expect(() =>
+				planCopy(
+					[copyEntry("src/schema.json", destination)],
+					createProject(projectDir),
+					projectDir,
+				),
+			).toThrow("destination must not end with a directory separator");
+		}
 	});
 
 	it("refuses missing source files", ({ expect, onTestFinished }) => {
@@ -118,20 +160,268 @@ describe(planCopyWithRoots, () => {
 		).toThrow("Refusing to copy 'missing.json': it does not exist.");
 	});
 
-	it("refuses source paths that are not regular files", ({
+	it("refuses source paths that are not regular files or directories", async ({
 		expect,
 		onTestFinished,
 	}) => {
 		const projectDir = createTempDir(onTestFinished);
-		fs.mkdirSync(path.join(projectDir, "src"));
+		const socketPath = path.join(projectDir, "src/socket");
+		fs.mkdirSync(path.dirname(socketPath));
+		const server = net.createServer();
+		await new Promise<void>((resolve, reject) => {
+			server.once("error", reject);
+			server.listen(socketPath, resolve);
+		});
+
+		try {
+			expect(() =>
+				planCopy(
+					[copyEntry("src/socket", "schema.json")],
+					createProject(projectDir),
+					projectDir,
+				),
+			).toThrow(
+				"Refusing to copy 'src/socket': it is not a regular file or directory.",
+			);
+		} finally {
+			await new Promise<void>((resolve, reject) => {
+				server.close((error) => {
+					if (error !== undefined) {
+						reject(error);
+						return;
+					}
+					resolve();
+				});
+			});
+		}
+	});
+
+	it("maps directory files below the destination and outDir itself", ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = createTempDir(onTestFinished);
+		const logoPath = createSource(projectDir, "public/icons/logo.svg", "logo");
+		const readmePath = createSource(projectDir, "public/readme.txt", "readme");
+		const project = createProject(projectDir);
+
+		expect(
+			planCopy([copyEntry("public", "static")], project, projectDir),
+		).toStrictEqual([
+			{
+				destinationPath: path.join(projectDir, "dist/static/icons/logo.svg"),
+				sourcePath: logoPath,
+				type: "copyFile",
+			},
+			{
+				destinationPath: path.join(projectDir, "dist/static/readme.txt"),
+				sourcePath: readmePath,
+				type: "copyFile",
+			},
+		]);
+
+		expect(
+			planCopy([copyEntry("public", ".")], project, projectDir),
+		).toStrictEqual([
+			{
+				destinationPath: path.join(projectDir, "dist/icons/logo.svg"),
+				sourcePath: logoPath,
+				type: "copyFile",
+			},
+			{
+				destinationPath: path.join(projectDir, "dist/readme.txt"),
+				sourcePath: readmePath,
+				type: "copyFile",
+			},
+		]);
+	});
+
+	it("plans no files for empty directories", ({ expect, onTestFinished }) => {
+		const projectDir = createTempDir(onTestFinished);
+		fs.mkdirSync(path.join(projectDir, "public/empty"), { recursive: true });
+
+		const plan = planCopy(
+			[copyEntry("public", "static")],
+			createProject(projectDir),
+			projectDir,
+		);
+
+		expect(plan).toStrictEqual([]);
+
+		applyCopy(plan, { dry: false });
+
+		expect(fs.existsSync(path.join(projectDir, "dist"))).toBe(false);
+	});
+
+	it("refuses a directory source that contains outDir even when it is missing", ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = createTempDir(onTestFinished);
 
 		expect(() =>
 			planCopy(
-				[copyEntry("src", "schema.json")],
+				[copyEntry(".", ".")],
+				createProject(projectDir, { outDir: "generated" }),
+				projectDir,
+			),
+		).toThrow("Refusing to copy '.': it contains outDir 'generated'.");
+	});
+
+	it("refuses a directory source that contains a missing declarationDir", ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = createTempDir(onTestFinished);
+		fs.mkdirSync(path.join(projectDir, "public"));
+
+		expect(() =>
+			planCopy(
+				[copyEntry("public", "assets")],
+				createProject(projectDir, { declarationDir: "public/types" }),
+				projectDir,
+			),
+		).toThrow(
+			"Refusing to copy 'public': it contains declarationDir 'public/types'.",
+		);
+	});
+
+	it("refuses a directory source whose real path contains declarationDir", ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = createTempDir(onTestFinished);
+		createSource(projectDir, "actual/public/logo.svg");
+		fs.symlinkSync(
+			path.join(projectDir, "actual"),
+			path.join(projectDir, "linked"),
+			"dir",
+		);
+
+		expect(() =>
+			planCopy(
+				[copyEntry("linked/public", "assets")],
+				createProject(projectDir, {
+					declarationDir: "actual/public/types",
+				}),
+				projectDir,
+			),
+		).toThrow(
+			"Refusing to copy 'linked/public': it contains declarationDir 'actual/public/types'.",
+		);
+	});
+
+	it("allows a safe symbolic-link ancestor of a source directory", ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = createTempDir(onTestFinished);
+		const sourcePath = createSource(projectDir, "actual/public/logo.svg");
+		fs.symlinkSync(
+			path.join(projectDir, "actual"),
+			path.join(projectDir, "linked"),
+			"dir",
+		);
+
+		expect(
+			planCopy(
+				[copyEntry("linked/public", "assets")],
 				createProject(projectDir),
 				projectDir,
 			),
-		).toThrow("Refusing to copy 'src': it is not a regular file.");
+		).toStrictEqual([
+			{
+				destinationPath: path.join(projectDir, "dist/assets/logo.svg"),
+				sourcePath: path.join(projectDir, "linked/public/logo.svg"),
+				type: "copyFile",
+			},
+		]);
+		expect(fs.existsSync(sourcePath)).toBe(true);
+	});
+
+	it("refuses symbolic links inside a directory source", ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = createTempDir(onTestFinished);
+		const sourcePath = createSource(projectDir, "public/logo.svg");
+		fs.symlinkSync(sourcePath, path.join(projectDir, "public/linked.svg"));
+
+		expect(() =>
+			planCopy(
+				[copyEntry("public", "assets")],
+				createProject(projectDir),
+				projectDir,
+			),
+		).toThrow(
+			"Refusing to copy 'public': it contains 'public/linked.svg', which is a symbolic link.",
+		);
+	});
+
+	it("refuses special entries inside a directory source", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = createTempDir(onTestFinished);
+		const socketPath = path.join(projectDir, "public/socket");
+		fs.mkdirSync(path.dirname(socketPath), { recursive: true });
+		const server = net.createServer();
+		await new Promise<void>((resolve, reject) => {
+			server.once("error", reject);
+			server.listen(socketPath, resolve);
+		});
+
+		try {
+			expect(() =>
+				planCopy(
+					[copyEntry("public", "assets")],
+					createProject(projectDir),
+					projectDir,
+				),
+			).toThrow(
+				"Refusing to copy 'public': it contains 'public/socket', which is not a regular file or directory.",
+			);
+		} finally {
+			await new Promise<void>((resolve, reject) => {
+				server.close((error) => {
+					if (error !== undefined) {
+						reject(error);
+						return;
+					}
+					resolve();
+				});
+			});
+		}
+	});
+
+	it("refuses directory entries on a different device", ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = createTempDir(onTestFinished);
+		const mountedDirPath = path.join(projectDir, "public/mounted");
+		fs.mkdirSync(mountedDirPath, { recursive: true });
+		const originalLstatSync = fs.lstatSync;
+		using lstatSync = vi
+			.spyOn(fs, "lstatSync")
+			.mockImplementation((filePath) => {
+				const stats = originalLstatSync(filePath);
+				if (path.resolve(String(filePath)) === mountedDirPath) {
+					Object.defineProperty(stats, "dev", { value: stats.dev + 1 });
+				}
+				return stats;
+			});
+
+		expect(() =>
+			planCopy(
+				[copyEntry("public", "assets")],
+				createProject(projectDir),
+				projectDir,
+			),
+		).toThrow(
+			"Refusing to copy 'public': it contains 'public/mounted', which is on a different device.",
+		);
+		expect(lstatSync).toHaveBeenCalledWith(mountedDirPath);
 	});
 
 	it("refuses symbolic-link sources", ({ expect, onTestFinished }) => {
@@ -205,6 +495,22 @@ describe(planCopyWithRoots, () => {
 		expect(fs.existsSync(sourcePath)).toBe(true);
 	});
 
+	it("refuses a directory source inside outDir", ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = createTempDir(onTestFinished);
+		createSource(projectDir, "dist/public/logo.svg");
+
+		expect(() =>
+			planCopy(
+				[copyEntry("dist/public", "assets")],
+				createProject(projectDir),
+				projectDir,
+			),
+		).toThrow("it is inside outDir 'dist'");
+	});
+
 	it("refuses a source inside declarationDir", ({ expect, onTestFinished }) => {
 		const projectDir = createTempDir(onTestFinished);
 		createSource(projectDir, "types/schema.d.ts");
@@ -236,7 +542,7 @@ describe(planCopyWithRoots, () => {
 				createProject(projectDir),
 				projectDir,
 			),
-		).toThrow("is shared with another copy entry");
+		).toThrow("is shared with another copy destination");
 	});
 
 	it("allows case-only destination differences on case-sensitive paths", ({
@@ -275,7 +581,41 @@ describe(planCopyWithRoots, () => {
 				createProject(projectDir, { useCaseSensitiveFileNames: false }),
 				projectDir,
 			),
-		).toThrow("is shared with another copy entry");
+		).toThrow("is shared with another copy destination");
+	});
+
+	it("allows directory copies to share a destination directory", ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = createTempDir(onTestFinished);
+		createSource(projectDir, "first/one.json");
+		createSource(projectDir, "second/two.json");
+
+		expect(
+			planCopy(
+				[copyEntry("first", "assets"), copyEntry("second", "assets")],
+				createProject(projectDir),
+				projectDir,
+			),
+		).toHaveLength(2);
+	});
+
+	it("refuses case-only file conflicts within a directory copy", ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = createTempDir(onTestFinished);
+		createSource(projectDir, "public/Logo.json");
+		createSource(projectDir, "public/logo.json");
+
+		expect(() =>
+			planCopy(
+				[copyEntry("public", "assets")],
+				createProject(projectDir, { useCaseSensitiveFileNames: false }),
+				projectDir,
+			),
+		).toThrow("is shared with another copy destination");
 	});
 
 	it("refuses destinations nested under another destination", ({
@@ -297,6 +637,23 @@ describe(planCopyWithRoots, () => {
 		).toThrow("is nested with another copy destination");
 	});
 
+	it("refuses a file destination that is an ancestor of a directory copy", ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = createTempDir(onTestFinished);
+		createSource(projectDir, "src/schema.json");
+		createSource(projectDir, "public/logo.svg");
+
+		expect(() =>
+			planCopy(
+				[copyEntry("src/schema.json", "assets"), copyEntry("public", "assets")],
+				createProject(projectDir),
+				projectDir,
+			),
+		).toThrow("is nested with another copy destination");
+	});
+
 	it("refuses destinations that overlap project outputs", ({
 		expect,
 		onTestFinished,
@@ -309,6 +666,24 @@ describe(planCopyWithRoots, () => {
 			planCopy(
 				[copyEntry("src/schema.json", "schema.json")],
 				createProject(projectDir, { outputPaths: [outputPath] }),
+				projectDir,
+			),
+		).toThrow("it is an output of the project");
+	});
+
+	it("refuses a directory copy that overlaps a project output", ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = createTempDir(onTestFinished);
+		createSource(projectDir, "public/schema.json");
+
+		expect(() =>
+			planCopy(
+				[copyEntry("public", "assets")],
+				createProject(projectDir, {
+					outputPaths: [path.join(projectDir, "dist/assets/schema.json")],
+				}),
 				projectDir,
 			),
 		).toThrow("it is an output of the project");
@@ -412,7 +787,7 @@ describe(planCopyWithRoots, () => {
 		);
 	});
 
-	it("skips a destination with identical bytes", ({
+	it("skips a destination with matching size and modification time", ({
 		expect,
 		onTestFinished,
 	}) => {
@@ -421,6 +796,12 @@ describe(planCopyWithRoots, () => {
 		const destinationPath = path.join(projectDir, "dist/schema.json");
 		fs.mkdirSync(path.dirname(destinationPath), { recursive: true });
 		fs.writeFileSync(destinationPath, "schema");
+		const sourceStat = fs.statSync(sourcePath);
+		fs.utimesSync(
+			destinationPath,
+			sourceStat.atimeMs / 1000,
+			sourceStat.mtimeMs / 1000,
+		);
 
 		expect(
 			planCopy(
@@ -438,10 +819,59 @@ describe(planCopyWithRoots, () => {
 		]);
 	});
 
-	it("plans a copy when destination bytes differ", ({
+	it("skips when contents differ but size and modification time match", ({
 		expect,
 		onTestFinished,
 	}) => {
+		const projectDir = createTempDir(onTestFinished);
+		const sourcePath = createSource(projectDir, "src/schema.json", "schema");
+		const destinationPath = path.join(projectDir, "dist/schema.json");
+		fs.mkdirSync(path.dirname(destinationPath), { recursive: true });
+		fs.writeFileSync(destinationPath, "scheme");
+		const sourceStat = fs.statSync(sourcePath);
+		fs.utimesSync(
+			destinationPath,
+			sourceStat.atimeMs / 1000,
+			sourceStat.mtimeMs / 1000,
+		);
+
+		expect(
+			planCopy(
+				[copyEntry("src/schema.json", "schema.json")],
+				createProject(projectDir),
+				projectDir,
+			),
+		).toStrictEqual([
+			{
+				destinationPath,
+				reason: "up to date",
+				sourcePath,
+				type: "skipped",
+			},
+		]);
+	});
+
+	it("plans a copy when only the modification time differs", ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = createTempDir(onTestFinished);
+		const sourcePath = createSource(projectDir, "src/schema.json", "schema");
+		const destinationPath = path.join(projectDir, "dist/schema.json");
+		fs.mkdirSync(path.dirname(destinationPath), { recursive: true });
+		fs.writeFileSync(destinationPath, "schema");
+		fs.utimesSync(destinationPath, 0, 0);
+
+		expect(
+			planCopy(
+				[copyEntry("src/schema.json", "schema.json")],
+				createProject(projectDir),
+				projectDir,
+			),
+		).toStrictEqual([{ destinationPath, sourcePath, type: "copyFile" }]);
+	});
+
+	it("plans a copy when sizes differ", ({ expect, onTestFinished }) => {
 		const projectDir = createTempDir(onTestFinished);
 		const sourcePath = createSource(projectDir);
 		const destinationPath = path.join(projectDir, "dist/schema.json");
@@ -476,6 +906,9 @@ describe(applyCopy, () => {
 
 		expect(fs.readFileSync(destinationPath, "utf8")).toBe(
 			fs.readFileSync(sourcePath, "utf8"),
+		);
+		expect(fs.statSync(destinationPath).mtimeMs).toBe(
+			fs.statSync(sourcePath).mtimeMs,
 		);
 	});
 

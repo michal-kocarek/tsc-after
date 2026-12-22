@@ -25,11 +25,11 @@ One `--copy <source>:<destination>` pair, naming a copy source and a copy destin
 _Avoid_: copy rule, mapping
 
 **Copy source**:
-The file a copy entry reads, given relative to the current working directory and never inside a cleanup root.
+The file or directory a copy entry reads, given relative to the current working directory and never inside or containing a cleanup root.
 _Avoid_: source file (source files are in the program)
 
 **Copy destination**:
-The file in `outDir` that a copy entry writes, given relative to `outDir`.
+The file or directory path a copy entry writes to, given relative to `outDir`.
 _Avoid_: copy target
 
 **Stale outputs**:

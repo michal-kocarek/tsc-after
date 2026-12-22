@@ -32,7 +32,7 @@ export const cliArgsOptions = {
 	copy: {
 		default: [],
 		helpDescription:
-			"Copy a file to a path relative to 'outDir', given as '<source>:<destination>'.",
+			"Copy a file, or the files in a directory, to a path relative to 'outDir', given as '<source>:<destination>'.",
 		multiple: true,
 		type: "string",
 	},

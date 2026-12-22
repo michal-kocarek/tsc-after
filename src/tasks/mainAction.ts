@@ -43,6 +43,7 @@ export async function mainAction(args: ParsedCliArgs): Promise<void> {
 	reportCopyVerdicts(copyPlan, cwd, { dry, verbose });
 	reportSummaries(roots, cleanupResults, copyPlan, {
 		dry,
+		hasCopyEntries: args.copyEntries.length > 0,
 		noClean: args.values.noClean,
 	});
 }
@@ -123,10 +124,13 @@ function reportSummaries(
 	roots: readonly CleanupRoot[],
 	cleanupResults: CleanupPlan,
 	copyResults: CopyPlan,
-	{ dry, noClean }: { dry: boolean; noClean: boolean },
+	{
+		dry,
+		hasCopyEntries,
+		noClean,
+	}: { dry: boolean; hasCopyEntries: boolean; noClean: boolean },
 ): void {
 	const actionVerbs = verbs[dry ? "dry" : "past"];
-	const hasCopyEntries = copyResults.length > 0;
 	const cleanupResultsByRoot = new Map(
 		cleanupResults.map(({ root, verdicts }) => [root.path, verdicts]),
 	);

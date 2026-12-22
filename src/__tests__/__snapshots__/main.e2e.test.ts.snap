@@ -27,7 +27,7 @@ COMMAND LINE FLAGS
 
       --noClean  Skip cleanup and only run '--copy'.
 
-         --copy  Copy a file to a path relative to 'outDir', given as '<source>:<destination>'.
+         --copy  Copy a file, or the files in a directory, to a path relative to 'outDir', given as '<source>:<destination>'.
 
       --dry, -d  Preview removals and copies without changing files.
 

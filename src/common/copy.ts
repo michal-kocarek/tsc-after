@@ -4,8 +4,9 @@ import path from "node:path";
 import type { CleanupRoot } from "./cleanup.ts";
 import type { Project } from "./project.ts";
 
-import { UserError } from "./errors.ts";
+import { assertUnreachable, UserError } from "./errors.ts";
 import {
+	classifyDirEntry,
 	displayPath,
 	isPathInside,
 	lstatIfExists,
@@ -14,12 +15,22 @@ import {
 	realpath,
 } from "./paths.ts";
 
+const MODIFIED_TIME_TOLERANCE_MS = 1;
+
 export interface CopyEntry {
 	destination: string;
 	source: string;
 }
 
 export type CopyPlan = readonly CopyVerdict[];
+
+interface CopyFile {
+	destinationPath: string;
+	sourcePath: string;
+	sourceStat: fs.Stats;
+}
+
+type CopySourceKind = "directory" | "file";
 
 type CopyVerdict =
 	| {
@@ -29,6 +40,26 @@ type CopyVerdict =
 			type: "skipped";
 	  }
 	| { destinationPath: string; sourcePath: string; type: "copyFile" };
+
+/**
+ * Uses rsync's default quick-check fields (size and modified time), not its
+ * exact implementation. The strict &lt;1 ms tolerance is this project's policy,
+ * not an rsync rule; it absorbs small timestamp differences after `utimesSync`
+ * because Node.js documents stat timestamp precision as platform-specific.
+ * This metadata check can miss same-size content changes that preserve mtime.
+ * Sources: https://rsync.samba.org/ftp/rsync/rsync.1.html and
+ * https://nodejs.org/api/fs.html#stat-time-values.
+ */
+export function isFileUpToDate(
+	sourceStat: Pick<fs.Stats, "mtimeMs" | "size">,
+	destinationStat: Pick<fs.Stats, "mtimeMs" | "size">,
+): boolean {
+	return (
+		sourceStat.size === destinationStat.size &&
+		Math.abs(sourceStat.mtimeMs - destinationStat.mtimeMs) <
+			MODIFIED_TIME_TOLERANCE_MS
+	);
+}
 
 export function parseCopyEntry(value: string): CopyEntry | undefined {
 	const separator = value.lastIndexOf(":");
@@ -57,40 +88,60 @@ export function planCopy(
 	cwd: string,
 ): CopyPlan {
 	const { outDir, useCaseSensitiveFileNames } = project;
-	const resolvedEntries = entries.map((entry) => {
+	for (const { destination } of entries) {
+		checkDestinationSyntax(destination);
+	}
+
+	const copyFiles = entries.flatMap(({ destination, source }) => {
+		const validatedSource = validateSource(
+			source,
+			roots,
+			cwd,
+			useCaseSensitiveFileNames,
+		);
 		const destinationPath = resolveDestination(
-			entry,
+			destination,
+			validatedSource.kind,
 			outDir,
 			useCaseSensitiveFileNames,
 			cwd,
 		);
-		return { destinationPath, entry };
+
+		if (validatedSource.kind === "file") {
+			return [
+				{
+					destinationPath,
+					sourcePath: validatedSource.sourcePath,
+					sourceStat: validatedSource.sourceStat,
+				},
+			];
+		}
+
+		return listCopyFiles(
+			validatedSource.sourcePath,
+			destinationPath,
+			cwd,
+			validatedSource.sourceStat,
+		);
 	});
 
 	assertDestinationsDoNotConflict(
-		resolvedEntries.map(({ destinationPath }) => destinationPath),
+		copyFiles.map(({ destinationPath }) => destinationPath),
 		project.outputPaths,
 		outDir,
 		useCaseSensitiveFileNames,
 		cwd,
 	);
 
-	return resolvedEntries.map(({ destinationPath, entry: { source } }) => {
-		const { sourcePath, sourceStat } = validateSource(
-			source,
-			roots,
-			cwd,
-			useCaseSensitiveFileNames,
-		);
-
+	return copyFiles.map(({ destinationPath, sourcePath, sourceStat }) => {
 		const destinationStat = validateDestinationPath(
 			outDir,
 			destinationPath,
 			cwd,
 		);
 		if (
-			destinationStat?.size === sourceStat.size &&
-			fs.readFileSync(sourcePath).equals(fs.readFileSync(destinationPath))
+			destinationStat !== undefined &&
+			isFileUpToDate(sourceStat, destinationStat)
 		) {
 			return {
 				destinationPath,
@@ -113,7 +164,14 @@ export function applyCopy(plan: CopyPlan, { dry }: { dry: boolean }): void {
 	for (const verdict of plan) {
 		if (verdict.type === "copyFile") {
 			fs.mkdirSync(path.dirname(verdict.destinationPath), { recursive: true });
+			// Read times before copying so concurrent source changes are retried next run.
+			const sourceStat = fs.lstatSync(verdict.sourcePath);
 			fs.copyFileSync(verdict.sourcePath, verdict.destinationPath);
+			fs.utimesSync(
+				verdict.destinationPath,
+				sourceStat.atimeMs / 1000,
+				sourceStat.mtimeMs / 1000,
+			);
 		}
 	}
 }
@@ -152,7 +210,7 @@ function assertDestinationsDoNotConflict(
 		if (normalizedDestinations.has(normalizedDestinationPath)) {
 			throw refusingCopyTo(
 				displayPath(cwd, destinationPath),
-				"it is shared with another copy entry",
+				"it is shared with another copy destination",
 			);
 		}
 		if (
@@ -190,6 +248,76 @@ function assertDestinationsDoNotConflict(
 	}
 }
 
+function checkDestinationSyntax(destination: string): void {
+	if (path.isAbsolute(destination)) {
+		throw refusingCopyTo(destination, "destination must be relative to outDir");
+	}
+	if (destination.split(/[/\\]/u).includes("..")) {
+		throw refusingCopyTo(destination, "destination must not contain '..'");
+	}
+	if (destination.endsWith("/") || destination.endsWith("\\")) {
+		throw refusingCopyTo(
+			destination,
+			"destination must not end with a directory separator",
+		);
+	}
+}
+
+function listCopyFiles(
+	sourceDirPath: string,
+	destinationDirPath: string,
+	cwd: string,
+	sourceDirStat: fs.Stats,
+): CopyFile[] {
+	const sourceDisplayPath = displayPath(cwd, sourceDirPath);
+	const copyFiles: CopyFile[] = [];
+	const readDir = (
+		dirPath: string,
+		destinationPath: string,
+		parentStat: fs.Stats,
+	): void => {
+		for (const child of fs.readdirSync(dirPath).sort()) {
+			const childPath = path.join(dirPath, child);
+			const childStat = fs.lstatSync(childPath);
+			// Refusing links and device crossings keeps every entry below the validated real source.
+			const kind = classifyDirEntry(childStat, parentStat);
+
+			switch (kind) {
+				case "differentDevice":
+					throw refusingCopySource(
+						sourceDisplayPath,
+						`it contains '${displayPath(cwd, childPath)}', which is on a different device`,
+					);
+				case "directory":
+					readDir(childPath, path.join(destinationPath, child), childStat);
+					break;
+				case "file":
+					copyFiles.push({
+						destinationPath: path.join(destinationPath, child),
+						sourcePath: childPath,
+						sourceStat: childStat,
+					});
+					break;
+				case "symbolicLink":
+					throw refusingCopySource(
+						sourceDisplayPath,
+						`it contains '${displayPath(cwd, childPath)}', which is a symbolic link`,
+					);
+				case "unknown":
+					throw refusingCopySource(
+						sourceDisplayPath,
+						`it contains '${displayPath(cwd, childPath)}', which is not a regular file or directory`,
+					);
+				default:
+					assertUnreachable(kind);
+			}
+		}
+	};
+
+	readDir(sourceDirPath, destinationDirPath, sourceDirStat);
+	return copyFiles;
+}
+
 function refusingCopySource(source: string, reason: string): UserError {
 	return new UserError(`Refusing to copy '${source}': ${reason}.`);
 }
@@ -199,25 +327,17 @@ function refusingCopyTo(destination: string, reason: string): UserError {
 }
 
 function resolveDestination(
-	{ destination }: CopyEntry,
+	destination: string,
+	sourceKind: CopySourceKind,
 	outDir: string,
 	useCaseSensitiveFileNames: boolean,
 	cwd: string,
 ): string {
-	if (path.isAbsolute(destination)) {
-		throw refusingCopyTo(destination, "destination must be relative to outDir");
-	}
-	if (destination.split(/[/\\]/u).includes("..")) {
-		throw refusingCopyTo(destination, "destination must not contain '..'");
-	}
-	if (destination.endsWith("/") || destination.endsWith("\\")) {
-		throw refusingCopyTo(destination, "destination must be a file path");
-	}
-
 	const destinationPath = path.resolve(outDir, destination);
 	if (
+		sourceKind === "file" &&
 		normalizePathForComparison(destinationPath, useCaseSensitiveFileNames) ===
-		normalizePathForComparison(outDir, useCaseSensitiveFileNames)
+			normalizePathForComparison(outDir, useCaseSensitiveFileNames)
 	) {
 		throw refusingCopyTo(
 			displayPath(cwd, destinationPath),
@@ -285,7 +405,11 @@ function validateSource(
 	roots: readonly CleanupRoot[],
 	cwd: string,
 	useCaseSensitiveFileNames: boolean,
-): { sourcePath: string; sourceStat: fs.Stats } {
+): {
+	kind: CopySourceKind;
+	sourcePath: string;
+	sourceStat: fs.Stats;
+} {
 	const sourcePath = path.resolve(cwd, source);
 	const sourceDisplayPath = displayPath(cwd, sourcePath);
 	if (!isPathInside(cwd, sourcePath, useCaseSensitiveFileNames)) {
@@ -302,8 +426,16 @@ function validateSource(
 	if (sourceStat.isSymbolicLink()) {
 		throw refusingCopySource(sourceDisplayPath, "it is a symbolic link");
 	}
-	if (!sourceStat.isFile()) {
-		throw refusingCopySource(sourceDisplayPath, "it is not a regular file");
+	const kind = sourceStat.isFile()
+		? "file"
+		: sourceStat.isDirectory()
+			? "directory"
+			: undefined;
+	if (kind === undefined) {
+		throw refusingCopySource(
+			sourceDisplayPath,
+			"it is not a regular file or directory",
+		);
 	}
 
 	const sourceRealPath = realpath(sourcePath);
@@ -314,7 +446,7 @@ function validateSource(
 		);
 	}
 
-	// resolveCleanupRoots omits declarationDir nested in outDir, which outDir covers.
+	// resolveCleanupRoots guarantees root paths have no symbolic-link components below cwd.
 	for (const root of roots) {
 		if (
 			isPathInside(root.path, sourcePath, useCaseSensitiveFileNames) ||
@@ -325,7 +457,17 @@ function validateSource(
 				`it is inside ${root.name} '${displayPath(cwd, root.path)}'`,
 			);
 		}
+		if (
+			kind === "directory" &&
+			(isPathInside(sourcePath, root.path, useCaseSensitiveFileNames) ||
+				isPathInside(sourceRealPath, root.path, useCaseSensitiveFileNames))
+		) {
+			throw refusingCopySource(
+				sourceDisplayPath,
+				`it contains ${root.name} '${displayPath(cwd, root.path)}'`,
+			);
+		}
 	}
 
-	return { sourcePath, sourceStat };
+	return { kind, sourcePath, sourceStat };
 }
