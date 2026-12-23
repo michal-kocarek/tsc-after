@@ -44,6 +44,7 @@ const tempDir = fs.mkdtempSync(
 let report;
 
 try {
+	console.log("Probe: recursive nested write");
 	const recursiveRoot = path.join(tempDir, "recursive");
 	fs.mkdirSync(recursiveRoot);
 	const recursiveWatch = watchDirectory(recursiveRoot, true);
@@ -58,12 +59,14 @@ try {
 		"a nested recursive-watch write",
 	);
 
+	console.log("Probe: atomic replacement");
 	eventCount = recursiveWatch.eventCount();
 	const atomicFile = `${nestedFile}.tmp`;
 	fs.writeFileSync(atomicFile, "export const value = 1;\n");
 	fs.renameSync(atomicFile, nestedFile);
 	await waitForEvent(recursiveWatch, eventCount, "an atomic replacement");
 
+	console.log("Probe: deleted and recreated watched directory");
 	const recoverRoot = path.join(tempDir, "recover");
 	fs.mkdirSync(path.join(recoverRoot, "nested"), { recursive: true });
 	const parentWatch = watchDirectory(tempDir, false);
@@ -96,6 +99,7 @@ try {
 		"a write after directory recreation",
 	);
 
+	console.log("Probe: many non-recursive watches");
 	const manyWatchRoot = path.join(tempDir, "many");
 	fs.mkdirSync(manyWatchRoot);
 	const manyWatches = [];
@@ -128,6 +132,7 @@ try {
 		[],
 	);
 
+	console.log("Probe: ctimeMs changes");
 	const ctimeRoot = path.join(tempDir, "ctime");
 	fs.mkdirSync(ctimeRoot);
 	const ctimeFile = path.join(ctimeRoot, "created.ts");
