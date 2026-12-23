@@ -36,7 +36,11 @@ _Avoid_: copy target
 Files in a cleanup root that are neither outputs of the current project nor copy destinations.
 _Avoid_: orphans, leftovers
 
+**Cycle**:
+Loading the project, then copying files and removing stale outputs as needed; a one-shot run is a single cycle, and watch mode starts a cycle after relevant changes.
+_Avoid_: sweep (suggests cleanup only), reconciliation, pass
+
 **Refusal**:
-Stopping a run with exit code 1, before any file changes, because `tsc-after` cannot act safely.
+Stopping before any file changes because `tsc-after` cannot act safely; it ends a one-shot run with exit code 1, but in watch mode only the current cycle, unless watch mode cannot start at all.
 Invalid arguments (exit code 2) and I/O failures during cleanup or copying are errors, not refusals.
 _Avoid_: abort, failure
