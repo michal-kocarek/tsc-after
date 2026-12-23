@@ -306,7 +306,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [linux, macos, windows]
-        node: [20.0.0, 22.0.0, 24.0.0, 26.0.0]
+        node: [20.16.0, 22.3.0, 24.0.0, 26.15.0]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
