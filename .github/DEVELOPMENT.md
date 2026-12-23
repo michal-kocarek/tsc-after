@@ -74,6 +74,9 @@ Each should be shown in VS Code, and can be run manually on the command-line:
 - `pnpm lint:knip` ([knip](https://github.com/webpro/knip)): Detects unused files, dependencies, and code exports
 - `pnpm lint:spelling` ([cspell](https://cspell.org)): Spell checks across all source files
 - `pnpm lint:actions` ([actionlint](https://github.com/rhysd/actionlint)): Checks GitHub Actions workflow syntax and expressions
+- [zizmor](https://docs.zizmor.sh/): Audits GitHub Actions workflows and actions; CI uses strict collection, the regular persona, online audits, and GitHub annotations
+
+To run the same zizmor checks locally, [install zizmor](https://docs.zizmor.sh/installation/) and run `zizmor --strict-collection --persona=regular .` with `GH_TOKEN` set to enable online audits.
 
 Read the individual documentation for each linter to understand how it can be configured and used best.
 
