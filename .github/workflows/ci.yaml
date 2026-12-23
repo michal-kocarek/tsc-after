@@ -39,9 +39,6 @@ jobs:
         with:
           advanced-security: false
           annotations: true
-          fail-on-no-inputs: true
-          online-audits: true
-          persona: regular
           strict-collection: true
       - name: Format Check
         if: *prepared
