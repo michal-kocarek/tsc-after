@@ -20,6 +20,7 @@ concurrency:
 jobs:
   update:
     name: Update pnpm and Node.js
+    environment: runtime-update
     if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     steps:
@@ -32,7 +33,7 @@ jobs:
           PNPM_UPDATE_TOKEN: ${{ secrets.PNPM_UPDATE_TOKEN }}
         run: |
           if [[ -z "$PNPM_UPDATE_TOKEN" ]]; then
-            echo "::error::Configure the PNPM_UPDATE_TOKEN repository secret with contents:write and pull-requests:write permissions."
+            echo "::error::Configure the PNPM_UPDATE_TOKEN secret in the runtime-update environment with contents:write and pull-requests:write permissions."
             exit 1
           fi
       - uses: pnpm/update@5bd0720faaf9d3a74c4f8363b069a602a532ac4b # v0.1.1
