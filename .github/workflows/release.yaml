@@ -37,7 +37,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: ./.github/actions/prepare
+      - uses: $/.github/actions/prepare
         with:
           cache: "false"
 
@@ -58,10 +58,6 @@ jobs:
             echo "::error::CI Gate did not succeed for main commit $GITHUB_SHA."
             exit 1
           fi
-
-      # pnpm/setup installs only the node binary, so npm would come from the runner image
-      - name: Install npm with staged publishing support
-        run: pnpm add --global npm@11.17.0
 
       - name: Configure Git author
         run: |
