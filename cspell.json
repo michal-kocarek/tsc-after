@@ -17,6 +17,7 @@
 		"pnpm-lock.yaml"
 	],
 	"words": [
+		"actionlint",
 		"bavail",
 		"brandable",
 		"caseprobe",
@@ -32,6 +33,7 @@
 		"insidewhy",
 		"junie",
 		"kamat",
+		"koalaman",
 		"kocarek",
 		"kočárek",
 		"massimo",
@@ -42,8 +44,10 @@
 		"pipefail",
 		"pocock",
 		"realpaths",
+		"rhysd",
 		"sarif",
 		"sheetal",
+		"shellcheck",
 		"statfs",
 		"tsbroom",
 		"tsclean",
