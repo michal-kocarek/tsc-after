@@ -43,7 +43,7 @@ jobs:
         with:
           advanced-security: false
           annotations: true
-          persona: pedantic
+          persona: auditor
           strict-collection: true
       - name: Format Check
         if: *prepared
