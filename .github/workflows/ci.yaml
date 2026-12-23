@@ -34,17 +34,6 @@ jobs:
       - name: Dedupe Check
         if: &prepared ${{ !cancelled() && steps.prepare.conclusion == 'success' }}
         run: pnpm dedupe --check
-      - name: Lint GitHub Actions
-        if: *prepared
-        run: pnpm lint:actions
-      - name: Lint GitHub Actions with zizmor
-        if: *prepared
-        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
-        with:
-          advanced-security: false
-          annotations: true
-          persona: auditor
-          strict-collection: true
       - name: Format Check
         if: *prepared
         run: pnpm format:check
@@ -57,10 +46,24 @@ jobs:
       - name: Lint Knip
         if: *prepared
         run: pnpm lint:knip
+      - name: Lint GitHub Actions
+        if: *prepared
+        run: pnpm lint:actions
+      - name: Lint GitHub Actions with zizmor
+        if: *prepared
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+          annotations: true
+          persona: auditor
+          strict-collection: true
       - id: build
         name: Build
         if: *prepared
         run: pnpm build
+      - name: Lint
+        if: ${{ !cancelled() && steps.build.conclusion == 'success' }}
+        run: pnpm lint
       - name: Upload build
         if: ${{ !cancelled() && steps.build.conclusion == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -68,9 +71,6 @@ jobs:
           name: dist
           path: dist/
           retention-days: 1
-      - name: Lint
-        if: ${{ !cancelled() && steps.build.conclusion == 'success' }}
-        run: pnpm lint
 
   # TypeScript tests its own Node.js compatibility upstream, so test our adapters
   # at the important edges rather than the full cross product. TypeScript 4.2–6.x
