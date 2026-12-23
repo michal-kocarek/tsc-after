@@ -298,6 +298,27 @@ jobs:
           retention-days: 1
           if-no-files-found: ignore
 
+  watch-prototype:
+    name: Watch prototype / ${{ matrix.os }}, node ${{ matrix.node }}
+    runs-on: ${{ matrix.os == 'windows' && 'windows-latest' || matrix.os == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [linux, macos, windows]
+        node: [20.0.0, 22.0.0, 24.0.0, 26.0.0]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          runtime: node@${{ matrix.node }}
+          dest: ${{ runner.temp }}/watch-prototype-runtime
+          install: false
+      - name: Verify native watcher behavior
+        run: node scripts/watch-prototype.mjs
+
   # Single stable job to mark as required in branch protection; add every new job to `needs`, except codecov.
   gate:
     name: CI Gate
@@ -305,6 +326,7 @@ jobs:
     needs:
       - check
       - test
+      - watch-prototype
     runs-on: ubuntu-latest
     steps:
       - name: Fail if any job did not succeed
