@@ -10,6 +10,10 @@ on:
     branches:
       - main
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -25,14 +29,11 @@ jobs:
         with:
           persist-credentials: false
       - id: prepare
-        uses: ./.github/actions/prepare
+        uses: $/.github/actions/prepare
       # Run every check even if an earlier one fails, so all problems are reported at once.
       - name: Dedupe Check
         if: &prepared ${{ !cancelled() && steps.prepare.conclusion == 'success' }}
         run: pnpm dedupe --check
-      - name: Lint GitHub Actions
-        if: *prepared
-        run: pnpm lint:actions
       - name: Format Check
         if: *prepared
         run: pnpm format:check
@@ -45,10 +46,24 @@ jobs:
       - name: Lint Knip
         if: *prepared
         run: pnpm lint:knip
+      - name: Lint GitHub Actions
+        if: *prepared
+        run: pnpm lint:actions
+      - name: Lint GitHub Actions with zizmor
+        if: *prepared
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+          annotations: true
+          persona: auditor
+          strict-collection: true
       - id: build
         name: Build
         if: *prepared
         run: pnpm build
+      - name: Lint
+        if: ${{ !cancelled() && steps.build.conclusion == 'success' }}
+        run: pnpm lint
       - name: Upload build
         if: ${{ !cancelled() && steps.build.conclusion == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -56,9 +71,6 @@ jobs:
           name: dist
           path: dist/
           retention-days: 1
-      - name: Lint
-        if: ${{ !cancelled() && steps.build.conclusion == 'success' }}
-        run: pnpm lint
 
   # TypeScript tests its own Node.js compatibility upstream, so test our adapters
   # at the important edges rather than the full cross product. TypeScript 4.2–6.x
@@ -123,7 +135,7 @@ jobs:
       - if: ${{ matrix.node != '' }}
         name: Save compatibility Node executable
         run: echo "TSC_AFTER_NODE_EXECUTABLE=$(command -v node)" >> "$GITHUB_ENV"
-      - uses: ./.github/actions/prepare
+      - uses: $/.github/actions/prepare
       # Keep the locked build for the version check; the helper builds its snapshot separately.
       - run: pnpm build
       - name: Print tsc-after version
@@ -308,7 +320,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/prepare
+      - uses: $/.github/actions/prepare
       - name: Download coverage
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

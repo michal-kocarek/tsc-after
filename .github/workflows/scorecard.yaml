@@ -34,8 +34,8 @@ jobs:
     # Scorecard only supports the default branch.
     if: ${{ github.event.repository.default_branch == github.ref_name }}
     permissions:
-      security-events: write
-      id-token: write
+      security-events: write # Upload Scorecard results to GitHub code scanning.
+      id-token: write # Request a GitHub OIDC token to authenticate published results.
 
     steps:
       - name: Checkout code

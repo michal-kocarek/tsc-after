@@ -71,7 +71,7 @@ Before naming something new, check for an existing term in `pnpm typecheck --hel
 - Run package scripts as `pnpm <script>`.
 - Before finishing, fix the files you changed: run `pnpm format:files <files>`, then `pnpm lint --fix <files>`, review the diff, and resolve any remaining ESLint errors.
   `pnpm format` and `pnpm lint --fix` apply to the whole repository.
-- Spell-check with `pnpm lint:spelling`; add project-specific words to `cspell.json`.
+- Pre-commit checks spelling in staged files; run `pnpm lint:spelling` for the full repository or whenever useful, and add project-specific words to `cspell.json`.
 - Try to write Markdown with one sentence per line; `prettier-plugin-sentences-per-line` reformats it anyway.
 - Run knip only through `pnpm lint:knip`; running it directly crashes.
 
