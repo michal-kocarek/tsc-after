@@ -234,11 +234,11 @@ try {
 			const files = indexes.map((index) =>
 				path.join(dirs[index], "after-ready.ts"),
 			);
-			files.forEach((file) => fs.writeFileSync(file, "export {};\n"));
 			startupInScan = watchedFiles(state.watcher).includes(startupFile);
 			assert.equal(startupInScan, true);
 			queue.completeInitialScan(startupInScan);
 			assert.equal(queue.canClean, false);
+			files.forEach((file) => fs.writeFileSync(file, "export {};\n"));
 			await waitFor(
 				() =>
 					files.every((file) =>
