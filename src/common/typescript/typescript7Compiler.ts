@@ -1,6 +1,7 @@
 import type * as TypeScript7Sync from "typescript-7/sync";
 
 import fs from "node:fs";
+import path from "node:path";
 
 import type { Compiler, ParsedProject } from "./compiler.ts";
 
@@ -120,6 +121,10 @@ export class TypeScript7Compiler implements Compiler {
 				return outputPaths;
 			},
 			options: config.options,
+			rootDir: path.resolve(
+				path.dirname(configFilePath),
+				config.options.rootDir ?? ".",
+			),
 			sourceFileNames,
 		};
 	}

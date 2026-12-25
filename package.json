@@ -1,7 +1,7 @@
 {
 	"name": "tsc-after",
 	"version": "1.0.2",
-	"description": "Remove the stale files tsc leaves in outDir. A safe, incremental-friendly replacement for rm -rf dist && tsc, with zero dependencies. 🧹",
+	"description": "Remove the stale files tsc leaves in outDir. A safe, incremental-friendly replacement for rm -rf dist && tsc. 🧹",
 	"keywords": [
 		"clean",
 		"cleanup",
@@ -66,6 +66,9 @@
 			"prettier --ignore-unknown --write",
 			"cspell --quiet --color --dot --no-must-find-files"
 		]
+	},
+	"dependencies": {
+		"chokidar": "6.0.1"
 	},
 	"devDependencies": {
 		"@codecov/bundle-analyzer": "2.0.1",

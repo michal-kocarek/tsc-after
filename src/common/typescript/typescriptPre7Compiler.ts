@@ -1,8 +1,11 @@
+import path from "node:path";
 import ts from "typescript";
 
 import type { Compiler, ParsedProject } from "./compiler.ts";
 
 import { UserError } from "../errors.ts";
+import { isPathInside } from "../paths.ts";
+import { TYPESCRIPT_6_0, typescriptVersion } from "./version.ts";
 
 type ConfigFileMetadata = Pick<
 	ts.TsConfigSourceFile,
@@ -27,21 +30,63 @@ export class TypeScriptPre7Compiler implements Compiler {
 			parsedCommandLine.fileNames,
 			parsedCommandLine.options,
 		);
-		const sourceFileNames = program
+		const sourceFiles = program
 			.getSourceFiles()
 			.filter(
 				(sourceFile) =>
 					!program.isSourceFileDefaultLibrary(sourceFile) &&
 					!program.isSourceFileFromExternalLibrary(sourceFile),
-			)
+			);
+		const sourceFileNames = sourceFiles.map(
+			(sourceFile) => sourceFile.fileName,
+		);
+		const rootDirSourceFileNames = sourceFiles
+			.filter((sourceFile) => !sourceFile.isDeclarationFile)
 			.map((sourceFile) => sourceFile.fileName);
+		const rootDir =
+			parsedCommandLine.options.rootDir ??
+			(typescriptVersion >= TYPESCRIPT_6_0
+				? path.dirname(configFilePath)
+				: (getProgramCommonSourceDirectory(program) ??
+					this.getCommonSourceDirectory(
+						rootDirSourceFileNames,
+						this.useCaseSensitiveFileNames,
+					)));
 
 		return {
 			getOutputPaths: () =>
 				this.getOutputPaths(parsedCommandLine, sourceFileNames),
 			options: parsedCommandLine.options,
+			rootDir: path.resolve(path.dirname(configFilePath), rootDir),
 			sourceFileNames,
 		};
+	}
+
+	private getCommonSourceDirectory(
+		fileNames: string[],
+		useCaseSensitiveFileNames: boolean,
+	): string {
+		if (fileNames.length === 0) {
+			return ts.sys.getCurrentDirectory();
+		}
+
+		const firstFileName = fileNames[0];
+		if (firstFileName === undefined) {
+			return ts.sys.getCurrentDirectory();
+		}
+		let commonDir = path.resolve(path.dirname(firstFileName));
+		for (const fileName of fileNames.slice(1)) {
+			const sourceDir = path.dirname(fileName);
+			while (!isPathInside(commonDir, sourceDir, useCaseSensitiveFileNames)) {
+				const parentDir = path.dirname(commonDir);
+				if (parentDir === commonDir) {
+					return ts.sys.getCurrentDirectory();
+				}
+				commonDir = parentDir;
+			}
+		}
+
+		return commonDir;
 	}
 
 	private getOutputPaths(
@@ -74,6 +119,18 @@ export class TypeScriptPre7Compiler implements Compiler {
 
 		return outputPaths;
 	}
+}
+
+function getProgramCommonSourceDirectory(
+	program: ts.Program,
+): string | undefined {
+	const method: unknown = Reflect.get(program, "getCommonSourceDirectory");
+	if (typeof method !== "function") {
+		return undefined;
+	}
+
+	const rootDir: unknown = Reflect.apply(method, program, []);
+	return typeof rootDir === "string" ? rootDir : undefined;
 }
 
 function isConfigFileMetadata(value: unknown): value is ConfigFileMetadata {

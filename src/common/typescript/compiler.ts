@@ -7,6 +7,7 @@ export interface Compiler {
 export interface ParsedProject {
 	getOutputPaths(): Set<string>;
 	options: CompilerOptions;
+	rootDir: string;
 	sourceFileNames: string[];
 }
 
