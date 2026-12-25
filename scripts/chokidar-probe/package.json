@@ -1,0 +1,6 @@
+{
+	"private": true,
+	"dependencies": {
+		"chokidar": "6.0.1"
+	}
+}

@@ -345,16 +345,15 @@ jobs:
           install: false
       - id: install
         name: Install isolated Chokidar 6.0.1
-        shell: bash
-        run: npm install --prefix "$RUNNER_TEMP/chokidar-probe" --no-save --ignore-scripts --no-package-lock --no-audit --no-fund chokidar@6.0.1
+        run: npm ci --prefix scripts/chokidar-probe --ignore-scripts --no-audit --no-fund
       - name: Verify Chokidar auto backend
         env:
-          CHOKIDAR_PROBE_MODULE: ${{ runner.temp }}/chokidar-probe/node_modules/chokidar/index.js
+          CHOKIDAR_PROBE_MODULE: scripts/chokidar-probe/node_modules/chokidar/index.js
         run: node scripts/chokidar-prototype.mjs auto
       - name: Verify Chokidar polling backend
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         env:
-          CHOKIDAR_PROBE_MODULE: ${{ runner.temp }}/chokidar-probe/node_modules/chokidar/index.js
+          CHOKIDAR_PROBE_MODULE: scripts/chokidar-probe/node_modules/chokidar/index.js
         run: node scripts/chokidar-prototype.mjs polling
 
   # Single stable job to mark as required in branch protection; add every new job to `needs`, except codecov.
