@@ -10,6 +10,7 @@ const CONTROL_AGE_MS = C_TIME_MARGIN_MS + 2_100;
 const tempDir = fs.mkdtempSync(
 	path.join(os.tmpdir(), "tsc-after-ctime-prototype-"),
 );
+let oldMtimeFileDescriptor;
 
 try {
 	const unchangedPath = path.join(tempDir, "unchanged.ts");
@@ -29,8 +30,9 @@ try {
 		fs.writeFileSync(filePath, initialContent);
 	}
 
-	const oldMtime = fs.lstatSync(oldMtimePath).mtime;
-	fs.utimesSync(oldMtimePath, oldMtime, oldMtime);
+	oldMtimeFileDescriptor = fs.openSync(oldMtimePath, "r+");
+	const oldMtime = fs.fstatSync(oldMtimeFileDescriptor).mtime;
+	fs.futimesSync(oldMtimeFileDescriptor, oldMtime, oldMtime);
 	await delay(CONTROL_AGE_MS);
 
 	const firstPlannedAt = Date.now();
@@ -72,8 +74,9 @@ try {
 	fs.renameSync(atomicTempPath, atomicPath);
 	measure("atomic replacement", atomicPath, true);
 
-	fs.writeFileSync(oldMtimePath, "export const value = 4;\n");
-	fs.utimesSync(oldMtimePath, oldMtime, oldMtime);
+	fs.ftruncateSync(oldMtimeFileDescriptor, 0);
+	fs.writeSync(oldMtimeFileDescriptor, "export const value = 4;\n", 0, "utf8");
+	fs.futimesSync(oldMtimeFileDescriptor, oldMtime, oldMtime);
 	measure("written with old mtime restored", oldMtimePath, true, {
 		mtimeIsBeforeThreshold: fs.lstatSync(oldMtimePath).mtimeMs < threshold,
 	});
@@ -105,5 +108,8 @@ try {
 		"the old-mtime case must remain old by mtime while ctime detects the write",
 	);
 } finally {
+	if (oldMtimeFileDescriptor !== undefined) {
+		fs.closeSync(oldMtimeFileDescriptor);
+	}
 	fs.rmSync(tempDir, { recursive: true, force: true });
 }
