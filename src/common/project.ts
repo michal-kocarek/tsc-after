@@ -15,11 +15,18 @@ const MISSING_OUT_DIR_ERROR =
 const DECLARATION_DISABLED_ERROR =
 	"Refusing to clean declarationDir because declaration is not enabled.";
 
+export interface LoadProjectWithCompilerOptions {
+	compiler: Compiler;
+	cwd: string;
+	projectPath: string;
+}
+
 export interface Project {
 	configFilePath: string;
 	declarationDir: string | undefined;
 	outDir: string;
 	outputPaths: ReadonlySet<string>;
+	rootDir: string;
 	sourceFileNames: readonly string[];
 	useCaseSensitiveFileNames: boolean;
 }
@@ -34,21 +41,33 @@ export async function loadProject(
 ): Promise<Project> {
 	const compiler = await loadCompiler();
 	try {
-		const configFilePath = resolveConfigFilePath(compiler, projectPath, cwd);
-		const parsedProject = compiler.parseProject(configFilePath);
-		const { declarationDir, outDir } = resolveOutputDirs(parsedProject, cwd);
-
-		return {
-			configFilePath,
-			declarationDir,
-			outDir,
-			outputPaths: parsedProject.getOutputPaths(),
-			sourceFileNames: parsedProject.sourceFileNames,
-			useCaseSensitiveFileNames: compiler.useCaseSensitiveFileNames,
-		};
+		return loadProjectWithCompiler({ compiler, cwd, projectPath });
 	} finally {
 		compiler.close();
 	}
+}
+
+/**
+ * Loads a project with a caller-owned compiler, leaving the compiler open.
+ */
+export function loadProjectWithCompiler({
+	compiler,
+	cwd,
+	projectPath,
+}: LoadProjectWithCompilerOptions): Project {
+	const configFilePath = resolveConfigFilePath(compiler, projectPath, cwd);
+	const parsedProject = compiler.parseProject(configFilePath);
+	const { declarationDir, outDir } = resolveOutputDirs(parsedProject, cwd);
+
+	return {
+		configFilePath,
+		declarationDir,
+		outDir,
+		outputPaths: parsedProject.getOutputPaths(),
+		rootDir: parsedProject.rootDir,
+		sourceFileNames: parsedProject.sourceFileNames,
+		useCaseSensitiveFileNames: compiler.useCaseSensitiveFileNames,
+	};
 }
 
 function resolveConfigFilePath(
