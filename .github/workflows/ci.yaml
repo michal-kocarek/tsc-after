@@ -409,8 +409,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Fail if any job did not succeed
-        if: ${{ always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')) }}
-        run: exit 1
+        if: ${{ always() }}
+        env:
+          CHECK_RESULT: ${{ needs.check.result }}
+          CHOKIDAR_RESULT: ${{ needs.chokidar-prototype.result }}
+          MACOS_RESULT: ${{ needs.macos-watch-prototypes.result }}
+          TEST_RESULT: ${{ needs.test.result }}
+        run: |
+          if [[ "$CHECK_RESULT" != success || "$CHOKIDAR_RESULT" != success || "$MACOS_RESULT" != success || "$TEST_RESULT" != success ]]; then
+            printf 'CI jobs did not all succeed: check=%s chokidar=%s macos=%s test=%s\n' \
+              "$CHECK_RESULT" "$CHOKIDAR_RESULT" "$MACOS_RESULT" "$TEST_RESULT"
+            exit 1
+          fi
 
   codecov:
     name: Codecov
