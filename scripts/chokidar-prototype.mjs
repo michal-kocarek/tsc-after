@@ -7,9 +7,7 @@ import { pathToFileURL } from "node:url";
 
 const TIMEOUT_MS = 15_000;
 const WATCH_COUNT = 256;
-const backend = process.argv[2];
 const modulePath = process.env.CHOKIDAR_PROBE_MODULE;
-assert.ok(backend === "auto" || backend === "polling");
 assert.ok(
 	modulePath,
 	"CHOKIDAR_PROBE_MODULE must point to chokidar's index.js",
@@ -37,12 +35,69 @@ async function waitFor(predicate, description) {
 	throw new Error(`Timed out waiting for ${description}`);
 }
 
-async function withWatcher(paths, options, probe) {
+function createCycleQueue() {
+	let ready = false;
+	let running = false;
+	let pending = false;
+	let uncertain = true;
+	let cycles = 0;
+	const startCycle = () => {
+		running = true;
+		cycles++;
+	};
+
+	return {
+		get canClean() {
+			return ready && !running && !pending && !uncertain;
+		},
+		get cycleCount() {
+			return cycles;
+		},
+		get isPending() {
+			return pending;
+		},
+		get isRunning() {
+			return running;
+		},
+		completeInitialScan(changed) {
+			ready = true;
+			pending ||= changed;
+			if (pending) {
+				pending = false;
+				startCycle();
+			} else {
+				uncertain = false;
+			}
+		},
+		finishCycle() {
+			assert.ok(running);
+			running = false;
+			if (pending) {
+				pending = false;
+				startCycle();
+			} else {
+				uncertain = false;
+			}
+		},
+		observeChange() {
+			uncertain = true;
+			if (!ready || running) {
+				pending = true;
+			} else {
+				startCycle();
+			}
+		},
+	};
+}
+
+function createWatcher(paths, options, onEvent = () => {}) {
 	const events = [];
 	const errors = [];
-	const watcher = watch(paths, { backend, ignoreInitial: true, ...options });
+	const watcher = watch(paths, { ignoreInitial: true, ...options });
 	watcher.on("all", (event, filePath) => {
-		events.push({ event, path: path.resolve(filePath) });
+		const change = { event, path: path.resolve(filePath) };
+		events.push(change);
+		onEvent(change);
 	});
 	watcher.on("error", (error) => {
 		errors.push(error.message);
@@ -58,11 +113,16 @@ async function withWatcher(paths, options, probe) {
 			resolve();
 		});
 	});
+	return { errors, events, ready, watcher };
+}
+
+async function withWatcher(paths, options, probe) {
+	const state = createWatcher(paths, options);
 	try {
-		await probe({ events, ready, watcher });
-		assert.deepEqual(errors, []);
+		await probe(state);
+		assert.deepEqual(state.errors, []);
 	} finally {
-		await watcher.close();
+		await state.watcher.close();
 	}
 }
 
@@ -75,8 +135,18 @@ function sawEvent(events, filePath, types, from = 0) {
 		);
 }
 
+function watchedFiles(watcher) {
+	return Object.entries(watcher.getWatched()).flatMap(([dirPath, names]) =>
+		names
+			.map((name) => path.join(dirPath, name))
+			.filter(
+				(filePath) => fs.existsSync(filePath) && fs.statSync(filePath).isFile(),
+			),
+	);
+}
+
 async function runCase(name, probe) {
-	console.log(`Probe: ${name} (${backend})`);
+	console.log(`Probe: ${name} (auto)`);
 	try {
 		results[name] = await probe();
 	} catch (error) {
@@ -149,39 +219,138 @@ try {
 		const startupFile = path.join(dirs[WATCH_COUNT - 1], "before-ready.ts");
 		let startupObserved;
 		let startupInScan;
-		await withWatcher(
-			dirs,
-			{ depth: 0 },
-			async ({ events, ready, watcher }) => {
-				fs.writeFileSync(startupFile, "export {};\n");
-				await ready;
-				startupObserved = sawEvent(events, startupFile, ["add", "change"]);
-				const eventCount = events.length;
-				const files = indexes.map((index) =>
-					path.join(dirs[index], "after-ready.ts"),
-				);
-				files.forEach((file) => fs.writeFileSync(file, "export {};\n"));
-				startupInScan =
-					watcher
-						.getWatched()
-						[dirs[WATCH_COUNT - 1]]?.includes(path.basename(startupFile)) ??
-					false;
-				await waitFor(
-					() =>
-						files.every((file) =>
-							sawEvent(events, file, ["add", "change"], eventCount),
-						),
-					"post-ready writes in the first, middle, and last watched directories",
-				);
-			},
+		const queue = createCycleQueue();
+		const state = createWatcher(dirs, { depth: 0 }, () =>
+			queue.observeChange(),
 		);
+		try {
+			fs.writeFileSync(startupFile, "export {};\n");
+			await state.ready;
+			startupObserved = sawEvent(state.events, startupFile, ["add", "change"]);
+			const eventCount = state.events.length;
+			const files = indexes.map((index) =>
+				path.join(dirs[index], "after-ready.ts"),
+			);
+			files.forEach((file) => fs.writeFileSync(file, "export {};\n"));
+			startupInScan = watchedFiles(state.watcher).includes(startupFile);
+			assert.equal(startupInScan, true);
+			queue.completeInitialScan(startupInScan);
+			assert.equal(queue.canClean, false);
+			await waitFor(
+				() =>
+					files.every((file) =>
+						sawEvent(state.events, file, ["add", "change"], eventCount),
+					),
+				"post-ready writes in the first, middle, and last watched directories",
+			);
+			await delay(100);
+			while (queue.isRunning) {
+				queue.finishCycle();
+			}
+			assert.equal(queue.canClean, true);
+			assert.deepEqual(state.errors, []);
+		} finally {
+			await state.watcher.close();
+		}
 		return {
 			count: WATCH_COUNT,
 			checkedIndexes: indexes,
 			preReadyEventObserved: startupObserved,
 			preReadyFileInScan: startupInScan,
+			startupReconciliationCycles: queue.cycleCount,
+			cleanupAllowedAfterReconciliation: queue.canClean,
 		};
 	});
+
+	await runCase("changes during a cycle remain pending", async () => {
+		const root = path.join(tempDir, "pending");
+		fs.mkdirSync(root, { recursive: true });
+		const queue = createCycleQueue();
+		const state = createWatcher(root, {}, () => queue.observeChange());
+		try {
+			await state.ready;
+			queue.completeInitialScan(false);
+			const first = path.join(root, "first.ts");
+			fs.writeFileSync(first, "export {};\n");
+			await waitFor(() => queue.isRunning, "the first cycle to start");
+			const second = path.join(root, "second.ts");
+			fs.writeFileSync(second, "export {};\n");
+			await waitFor(
+				() => queue.isPending,
+				"a pending cycle for the in-cycle change",
+			);
+			assert.equal(queue.canClean, false);
+			queue.finishCycle();
+			assert.equal(queue.cycleCount, 2);
+			assert.equal(queue.isRunning, true);
+			assert.equal(queue.canClean, false);
+			queue.finishCycle();
+			assert.equal(queue.canClean, true);
+			assert.deepEqual(state.errors, []);
+			return {
+				cycles: queue.cycleCount,
+				cleanupAllowedAfterCycles: queue.canClean,
+			};
+		} finally {
+			await state.watcher.close();
+		}
+	});
+
+	await runCase(
+		"replacement watches overlap before closing old watches",
+		async () => {
+			const root = path.join(tempDir, "replacement");
+			const oldDir = path.join(root, "old");
+			const newDir = path.join(root, "new");
+			fs.mkdirSync(oldDir, { recursive: true });
+			fs.mkdirSync(newDir, { recursive: true });
+			const oldState = createWatcher(oldDir, {});
+			let oldClosed = false;
+			let replacement;
+			try {
+				await oldState.ready;
+				replacement = createWatcher([oldDir, newDir], {});
+				await replacement.ready;
+				const duringReplacement = path.join(newDir, "during-replacement.ts");
+				fs.writeFileSync(duringReplacement, "export {};\n");
+				await waitFor(
+					() =>
+						sawEvent(replacement.events, duringReplacement, ["add", "change"]),
+					"a change while old and replacement watches overlap",
+				);
+				assert.equal(oldClosed, false);
+				await oldState.watcher.close();
+				oldClosed = true;
+				const afterReplacement = [
+					path.join(oldDir, "after-replacement.ts"),
+					path.join(newDir, "after-replacement.ts"),
+				];
+				afterReplacement.forEach((file) =>
+					fs.writeFileSync(file, "export {};\n"),
+				);
+				await waitFor(
+					() =>
+						afterReplacement.every((file) =>
+							sawEvent(replacement.events, file, ["add", "change"]),
+						),
+					"changes after the old watcher closes",
+				);
+				assert.deepEqual(oldState.errors, []);
+				assert.deepEqual(replacement.errors, []);
+				return {
+					oldClosedBeforeReplacementReady: false,
+					replacementCoversBothPaths: true,
+				};
+			} finally {
+				if (!oldClosed) {
+					await oldState.watcher.close();
+				}
+				if (replacement) {
+					await replacement.watcher.close();
+				}
+			}
+		},
+	);
 } finally {
 	fs.rmSync(tempDir, { recursive: true, force: true });
 }
@@ -194,7 +363,7 @@ console.log(
 			uv: process.versions.uv,
 			platform: process.platform,
 			osRelease: os.release(),
-			backend,
+			backend: "auto",
 			results,
 			failures,
 		},
