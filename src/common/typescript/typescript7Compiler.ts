@@ -108,6 +108,8 @@ export class TypeScript7Compiler implements Compiler {
 					: undefined,
 		};
 		return {
+			// The TypeScript 7 sync API does not expose extended config paths.
+			extendedConfigFilePaths: [],
 			getOutputPaths: () => {
 				const outputPaths = new Set(
 					sourceFileNames.flatMap((fileName) =>

@@ -24,6 +24,7 @@ export interface LoadProjectWithCompilerOptions {
 export interface Project {
 	configFilePath: string;
 	declarationDir: string | undefined;
+	extendedConfigFilePaths: readonly string[];
 	outDir: string;
 	outputPaths: ReadonlySet<string>;
 	rootDir: string;
@@ -62,6 +63,7 @@ export function loadProjectWithCompiler({
 	return {
 		configFilePath,
 		declarationDir,
+		extendedConfigFilePaths: parsedProject.extendedConfigFilePaths,
 		outDir,
 		outputPaths: parsedProject.getOutputPaths(),
 		rootDir: parsedProject.rootDir,
