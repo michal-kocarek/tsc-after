@@ -14,4 +14,4 @@ In exchange, only `--watch` requires a newer Node.js than one-shot runs, because
 ## Consequences
 
 - The exact Node.js minimum for `--watch` comes from prototyping on Linux, macOS, and Windows; one minimum applies on all platforms.
-- If native watching fails on a supported platform, falling back to a dependency supersedes this ADR and removes the zero-dependency claim from `README.md` and `package.json`.
+- Native watching later failed in the tested platform/version matrix; [ADR-0004](./0004-watch-mode-uses-chokidar.md) records the replacement decision.
