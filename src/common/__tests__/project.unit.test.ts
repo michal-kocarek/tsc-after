@@ -7,7 +7,11 @@ import { UserError } from "../errors.ts";
 import { realpath } from "../paths.ts";
 import { loadProject, loadProjectWithCompiler } from "../project.ts";
 import { loadCompiler } from "../typescript/loadCompiler.ts";
-import { TYPESCRIPT_6_0, typescriptVersion } from "../typescript/version.ts";
+import {
+	TYPESCRIPT_6_0,
+	TYPESCRIPT_7_0,
+	typescriptVersion,
+} from "../typescript/version.ts";
 
 const SOURCE_FILES = { "src/index.ts": "export const value = 1;" };
 
@@ -18,9 +22,12 @@ describe(loadProject, () => {
 	}) => {
 		const projectDir = createTempProject(onTestFinished, {
 			"configs/base.json": JSON.stringify({
-				compilerOptions: { outDir: "../dist", rootDir: ".." },
+				extends: "../shared/base.json",
 			}),
 			"lib/imported.ts": "export const imported = true;",
+			"shared/base.json": JSON.stringify({
+				compilerOptions: { outDir: "../dist", rootDir: ".." },
+			}),
 			"src/index.ts": 'import "../lib/imported";\nexport const value = 1;',
 			"tsconfig.json": JSON.stringify({
 				extends: "./configs/base.json",
@@ -32,11 +39,19 @@ describe(loadProject, () => {
 
 		expect({
 			...project,
+			extendedConfigFilePaths: normalizePaths(project.extendedConfigFilePaths),
 			outputPaths: normalizePaths(project.outputPaths),
 			sourceFileNames: normalizePaths(project.sourceFileNames),
 		}).toStrictEqual({
 			configFilePath: path.join(projectDir, "tsconfig.json"),
 			declarationDir: undefined,
+			extendedConfigFilePaths:
+				typescriptVersion >= TYPESCRIPT_7_0
+					? new Set()
+					: new Set([
+							path.join(projectDir, "configs/base.json"),
+							path.join(projectDir, "shared/base.json"),
+						]),
 			outDir: path.join(projectDir, "dist"),
 			outputPaths: new Set([
 				path.join(projectDir, "dist/lib/imported.js"),
@@ -51,6 +66,22 @@ describe(loadProject, () => {
 				path.join(projectDir, "TSCONFIG.JSON"),
 			),
 		});
+	});
+
+	it("returns no extended config paths when the config has no extends", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = createTempProject(onTestFinished, {
+			...SOURCE_FILES,
+			"tsconfig.json": JSON.stringify({
+				compilerOptions: { outDir: "dist" },
+			}),
+		});
+
+		const project = await loadProject(".", projectDir);
+
+		expect(project.extendedConfigFilePaths).toStrictEqual([]);
 	});
 
 	it("returns TypeScript's effective rootDir when omitted", async ({

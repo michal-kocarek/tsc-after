@@ -54,6 +54,7 @@ export class TypeScriptPre7Compiler implements Compiler {
 					)));
 
 		return {
+			extendedConfigFilePaths: getExtendedConfigFilePaths(parsedCommandLine),
 			getOutputPaths: () =>
 				this.getOutputPaths(parsedCommandLine, sourceFileNames),
 			options: parsedCommandLine.options,
@@ -119,6 +120,15 @@ export class TypeScriptPre7Compiler implements Compiler {
 
 		return outputPaths;
 	}
+}
+
+function getExtendedConfigFilePaths(
+	parsedCommandLine: ts.ParsedCommandLine,
+): string[] {
+	const configFile = parsedCommandLine.options["configFile"];
+	return isConfigFileMetadata(configFile)
+		? (configFile.extendedSourceFiles ?? [])
+		: [];
 }
 
 function getProgramCommonSourceDirectory(
