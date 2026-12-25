@@ -14,7 +14,7 @@
 Rename `src/foo.ts` to `src/foo/index.ts`, and `dist/foo.js` lives on forever.
 
 `tsc-after` reads your tsconfig, asks TypeScript which files `tsc` emits, and removes every other file in `outDir`, plus any directories left empty.
-It is tested against real `tsc` output on Linux and Windows, and has no dependencies beyond the TypeScript already in your project.
+It is tested against real `tsc` output on Linux and Windows.
 
 ## Why not `rm -rf dist && tsc`?
 

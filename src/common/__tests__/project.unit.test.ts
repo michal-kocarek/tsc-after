@@ -5,7 +5,13 @@ import { describe, it } from "vitest";
 
 import { UserError } from "../errors.ts";
 import { realpath } from "../paths.ts";
-import { loadProject } from "../project.ts";
+import { loadProject, loadProjectWithCompiler } from "../project.ts";
+import { loadCompiler } from "../typescript/loadCompiler.ts";
+import {
+	TYPESCRIPT_6_0,
+	TYPESCRIPT_7_0,
+	typescriptVersion,
+} from "../typescript/version.ts";
 
 const SOURCE_FILES = { "src/index.ts": "export const value = 1;" };
 
@@ -15,13 +21,16 @@ describe(loadProject, () => {
 		onTestFinished,
 	}) => {
 		const projectDir = createTempProject(onTestFinished, {
-			"base.json": JSON.stringify({
-				compilerOptions: { outDir: "dist", rootDir: "." },
+			"configs/base.json": JSON.stringify({
+				extends: "../shared/base.json",
 			}),
 			"lib/imported.ts": "export const imported = true;",
+			"shared/base.json": JSON.stringify({
+				compilerOptions: { outDir: "../dist", rootDir: ".." },
+			}),
 			"src/index.ts": 'import "../lib/imported";\nexport const value = 1;',
 			"tsconfig.json": JSON.stringify({
-				extends: "./base.json",
+				extends: "./configs/base.json",
 				include: ["src"],
 			}),
 		});
@@ -30,16 +39,25 @@ describe(loadProject, () => {
 
 		expect({
 			...project,
+			extendedConfigFilePaths: normalizePaths(project.extendedConfigFilePaths),
 			outputPaths: normalizePaths(project.outputPaths),
 			sourceFileNames: normalizePaths(project.sourceFileNames),
 		}).toStrictEqual({
 			configFilePath: path.join(projectDir, "tsconfig.json"),
 			declarationDir: undefined,
+			extendedConfigFilePaths:
+				typescriptVersion >= TYPESCRIPT_7_0
+					? new Set()
+					: new Set([
+							path.join(projectDir, "configs/base.json"),
+							path.join(projectDir, "shared/base.json"),
+						]),
 			outDir: path.join(projectDir, "dist"),
 			outputPaths: new Set([
 				path.join(projectDir, "dist/lib/imported.js"),
 				path.join(projectDir, "dist/src/index.js"),
 			]),
+			rootDir: projectDir,
 			sourceFileNames: new Set([
 				path.join(projectDir, "lib/imported.ts"),
 				path.join(projectDir, "src/index.ts"),
@@ -48,6 +66,43 @@ describe(loadProject, () => {
 				path.join(projectDir, "TSCONFIG.JSON"),
 			),
 		});
+	});
+
+	it("returns no extended config paths when the config has no extends", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = createTempProject(onTestFinished, {
+			...SOURCE_FILES,
+			"tsconfig.json": JSON.stringify({
+				compilerOptions: { outDir: "dist" },
+			}),
+		});
+
+		const project = await loadProject(".", projectDir);
+
+		expect(project.extendedConfigFilePaths).toStrictEqual([]);
+	});
+
+	it("returns TypeScript's effective rootDir when omitted", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = createTempProject(onTestFinished, {
+			"nested/src/index.ts": "export const value = 1;",
+			"nested/tsconfig.json": JSON.stringify({
+				compilerOptions: { outDir: "dist" },
+				include: ["src"],
+			}),
+		});
+
+		const project = await loadProject("nested", projectDir);
+
+		expect(project.rootDir).toBe(
+			typescriptVersion < TYPESCRIPT_6_0
+				? path.join(projectDir, "nested", "src")
+				: path.join(projectDir, "nested"),
+		);
 	});
 
 	it("returns JavaScript, declaration, and map output paths", async ({
@@ -306,6 +361,83 @@ describe(loadProject, () => {
 			await expect(result).rejects.toThrow(message);
 		},
 	);
+});
+
+describe(loadProjectWithCompiler, () => {
+	it("loads repeated projects without closing the caller-owned compiler", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = createTempProject(onTestFinished, {
+			...SOURCE_FILES,
+			"tsconfig.json": JSON.stringify({
+				compilerOptions: { outDir: "dist", rootDir: "src" },
+			}),
+		});
+		const compiler = await loadCompiler();
+		onTestFinished(() => {
+			compiler.close();
+		});
+
+		const projects = [
+			loadProjectWithCompiler({
+				compiler,
+				cwd: projectDir,
+				projectPath: ".",
+			}),
+			loadProjectWithCompiler({
+				compiler,
+				cwd: projectDir,
+				projectPath: ".",
+			}),
+		];
+
+		expect(projects.map(({ rootDir }) => rootDir)).toStrictEqual([
+			path.join(projectDir, "src"),
+			path.join(projectDir, "src"),
+		]);
+	});
+
+	it("keeps the caller-owned compiler open after a failed load", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = createTempProject(onTestFinished, {
+			...SOURCE_FILES,
+			"tsconfig.json": JSON.stringify({
+				compilerOptions: { invalidOption: true, outDir: "dist" },
+			}),
+		});
+		const compiler = await loadCompiler();
+		onTestFinished(() => {
+			compiler.close();
+		});
+
+		expect(() =>
+			loadProjectWithCompiler({
+				compiler,
+				cwd: projectDir,
+				projectPath: ".",
+			}),
+		).toThrow(UserError);
+
+		fs.writeFileSync(
+			path.join(projectDir, "tsconfig.json"),
+			JSON.stringify({ compilerOptions: { outDir: "dist" } }),
+		);
+
+		const project = loadProjectWithCompiler({
+			compiler,
+			cwd: projectDir,
+			projectPath: ".",
+		});
+
+		expect(project.rootDir).toBe(
+			typescriptVersion < TYPESCRIPT_6_0
+				? path.join(projectDir, "src")
+				: projectDir,
+		);
+	});
 });
 
 function createTempProject(
