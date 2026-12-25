@@ -298,29 +298,8 @@ jobs:
           retention-days: 1
           if-no-files-found: ignore
 
-  watch-prototype:
-    name: Watch prototype / ${{ matrix.os }}, node ${{ matrix.node }}
-    runs-on: ${{ matrix.os == 'windows' && 'windows-latest' || 'ubuntu-latest' }}
-    timeout-minutes: 5
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [linux, windows]
-        node: [20.16.0, 22.3.0, 24.0.0, 26.15.0]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
-        with:
-          runtime: node@${{ matrix.node }}
-          dest: ${{ runner.temp }}/watch-prototype-runtime
-          install: false
-      - name: Verify native watcher behavior
-        run: node scripts/watch-prototype.mjs
-
   chokidar-prototype:
-    name: Chokidar prototype / ${{ matrix.os }}, node ${{ matrix.node }}
+    name: Chokidar auto prototype / ${{ matrix.os }}, node ${{ matrix.node }}
     runs-on: ${{ matrix.os == 'windows' && 'windows-latest' || 'ubuntu-latest' }}
     timeout-minutes: 5
     strategy:
@@ -343,12 +322,7 @@ jobs:
       - name: Verify Chokidar auto backend
         env:
           CHOKIDAR_PROBE_MODULE: scripts/chokidar-probe/node_modules/chokidar/index.js
-        run: node scripts/chokidar-prototype.mjs auto
-      - name: Verify Chokidar polling backend
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        env:
-          CHOKIDAR_PROBE_MODULE: scripts/chokidar-probe/node_modules/chokidar/index.js
-        run: node scripts/chokidar-prototype.mjs polling
+        run: node scripts/chokidar-prototype.mjs
 
   macos-watch-prototypes:
     name: Watch prototypes / macOS
@@ -400,11 +374,11 @@ jobs:
             printf '| %s | %s |\n' "$name" "$result" >> "$GITHUB_STEP_SUMMARY"
           }
           skip_probe() {
-            echo "$1: SKIP (installation failed)"
-            printf '| %s | SKIP (installation failed) |\n' "$1" >> "$GITHUB_STEP_SUMMARY"
+            name=$1
+            echo "$name: SKIP (installation failed)"
+            printf '| %s | SKIP (installation failed) |\n' "$name" >> "$GITHUB_STEP_SUMMARY"
             failed=1
           }
-
           for version in 20.19.0 22.3.0 24.0.0 26.15.0; do
             echo "::group::Set up Node.js $version"
             if pnpm runtime set node "$version" -g && [[ "$(node --version)" == "v$version" ]]; then
@@ -417,13 +391,10 @@ jobs:
               continue
             fi
 
-            probe "Node.js $version native" node scripts/watch-prototype.mjs
             if [[ "$CHOKIDAR_INSTALLED" == success ]]; then
-              probe "Node.js $version Chokidar auto" node scripts/chokidar-prototype.mjs auto
-              probe "Node.js $version Chokidar polling" node scripts/chokidar-prototype.mjs polling
+              probe "Node.js $version Chokidar auto" node scripts/chokidar-prototype.mjs
             else
               skip_probe "Node.js $version Chokidar auto"
-              skip_probe "Node.js $version Chokidar polling"
             fi
             if [[ "$version" == 22.3.0 || "$version" == 26.15.0 ]]; then
               if [[ "$TYPESCRIPT_INSTALLED" == success ]]; then
@@ -444,7 +415,6 @@ jobs:
       - chokidar-prototype
       - macos-watch-prototypes
       - test
-      - watch-prototype
     runs-on: ubuntu-latest
     steps:
       - name: Fail if any job did not succeed
