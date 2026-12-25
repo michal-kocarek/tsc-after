@@ -4,12 +4,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 
 const SOURCE_COUNT = 256;
 const TIMEOUT_MS = 20_000;
-const tsc = path.resolve(process.argv[2] ?? "");
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+const tsc = path.join(scriptDir, "node_modules", "typescript", "lib", "tsc.js");
 const typescript = JSON.parse(
-	fs.readFileSync(path.join(path.dirname(tsc), "..", "package.json"), "utf8"),
+	fs.readFileSync(
+		path.join(scriptDir, "node_modules", "typescript", "package.json"),
+		"utf8",
+	),
 );
 assert.equal(typescript.version, "6.0.3");
 

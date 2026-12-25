@@ -320,8 +320,6 @@ jobs:
         name: Install isolated Chokidar 6.0.1
         run: npm ci --prefix scripts/chokidar-probe --ignore-scripts --no-audit --no-fund
       - name: Verify Chokidar auto backend
-        env:
-          CHOKIDAR_PROBE_MODULE: scripts/chokidar-probe/node_modules/chokidar/index.js
         run: node scripts/chokidar-prototype.mjs
 
   macos-watch-prototypes:
@@ -350,7 +348,6 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
           CHOKIDAR_INSTALLED: ${{ steps.chokidar.outcome }}
-          CHOKIDAR_PROBE_MODULE: scripts/chokidar-probe/node_modules/chokidar/index.js
         run: |
           failed=0
           printf '| Probe | Result |\n| --- | --- |\n' >> "$GITHUB_STEP_SUMMARY"
