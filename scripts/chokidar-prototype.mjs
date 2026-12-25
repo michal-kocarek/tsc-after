@@ -3,14 +3,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const TIMEOUT_MS = 15_000;
 const WATCH_COUNT = 256;
-const modulePath = process.env.CHOKIDAR_PROBE_MODULE;
-assert.ok(
-	modulePath,
-	"CHOKIDAR_PROBE_MODULE must point to chokidar's index.js",
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
+const modulePath = path.join(
+	scriptDir,
+	"chokidar-probe",
+	"node_modules",
+	"chokidar",
+	"index.js",
 );
 assert.equal(process.env.CHOKIDAR_USEPOLLING, undefined);
 assert.equal(process.env.CHOKIDAR_INTERVAL, undefined);
@@ -18,7 +21,7 @@ const { version } = JSON.parse(
 	fs.readFileSync(path.join(path.dirname(modulePath), "package.json"), "utf8"),
 );
 assert.equal(version, "6.0.1");
-const { watch } = await import(pathToFileURL(path.resolve(modulePath)).href);
+const { watch } = await import(pathToFileURL(modulePath).href);
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "tsc-after-chokidar-"));
 const results = {};

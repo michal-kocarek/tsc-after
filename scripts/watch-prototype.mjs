@@ -192,11 +192,17 @@ try {
 	const renameCtimeChanged =
 		fs.statSync(ctimeRoot).ctimeMs !== dirCtimeBeforeRename;
 
-	await delay(C_TIME_RESOLUTION_DELAY_MS);
-	const fileCtimeBeforeWrite = fs.statSync(renamedFile).ctimeMs;
-	fs.writeFileSync(renamedFile, "export const value = 2;\n");
-	const writeCtimeChanged =
-		fs.statSync(renamedFile).ctimeMs !== fileCtimeBeforeWrite;
+	const ctimeFileDescriptor = fs.openSync(renamedFile, "r+");
+	let writeCtimeChanged;
+	try {
+		await delay(C_TIME_RESOLUTION_DELAY_MS);
+		const fileCtimeBeforeWrite = fs.fstatSync(ctimeFileDescriptor).ctimeMs;
+		fs.writeFileSync(ctimeFileDescriptor, "export const value = 2;\n");
+		writeCtimeChanged =
+			fs.fstatSync(ctimeFileDescriptor).ctimeMs !== fileCtimeBeforeWrite;
+	} finally {
+		fs.closeSync(ctimeFileDescriptor);
+	}
 
 	assert.ok(
 		createCtimeChanged,
