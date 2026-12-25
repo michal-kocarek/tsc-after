@@ -375,7 +375,7 @@ jobs:
       - id: typescript
         name: Install isolated TypeScript 6.0.3
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: npm install --prefix "$RUNNER_TEMP/tsc-watch-prototype" typescript@6.0.3 --no-save --ignore-scripts --no-package-lock --no-audit --no-fund
+        run: npm ci --prefix scripts/tsc-watch-probe --ignore-scripts --no-audit --no-fund
       - name: Verify watcher behavior
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
@@ -427,7 +427,7 @@ jobs:
             fi
             if [[ "$version" == 22.3.0 || "$version" == 26.15.0 ]]; then
               if [[ "$TYPESCRIPT_INSTALLED" == success ]]; then
-                probe "Node.js $version TypeScript 6.0.3" node scripts/tsc-watch-probe/prototype.mjs "$RUNNER_TEMP/tsc-watch-prototype/node_modules/typescript/lib/tsc.js"
+                probe "Node.js $version TypeScript 6.0.3" node scripts/tsc-watch-probe/prototype.mjs "$GITHUB_WORKSPACE/scripts/tsc-watch-probe/node_modules/typescript/lib/tsc.js"
               else
                 skip_probe "Node.js $version TypeScript 6.0.3"
               fi
