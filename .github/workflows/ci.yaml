@@ -325,12 +325,45 @@ jobs:
       - name: Verify native watcher behavior
         run: node scripts/watch-prototype.mjs
 
+  chokidar-prototype:
+    name: Chokidar prototype / ${{ matrix.os }}, node ${{ matrix.node }}
+    runs-on: ${{ matrix.os == 'windows' && 'windows-latest' || matrix.os == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [linux, macos, windows]
+        node: [20.19.0, 22.3.0, 24.0.0, 26.15.0]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          runtime: node@${{ matrix.node }}
+          dest: ${{ runner.temp }}/chokidar-prototype-runtime
+          install: false
+      - id: install
+        name: Install isolated Chokidar 6.0.1
+        shell: bash
+        run: npm install --prefix "$RUNNER_TEMP/chokidar-probe" --no-save --ignore-scripts --no-package-lock --no-audit --no-fund chokidar@6.0.1
+      - name: Verify Chokidar auto backend
+        env:
+          CHOKIDAR_PROBE_MODULE: ${{ runner.temp }}/chokidar-probe/node_modules/chokidar/index.js
+        run: node scripts/chokidar-prototype.mjs auto
+      - name: Verify Chokidar polling backend
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          CHOKIDAR_PROBE_MODULE: ${{ runner.temp }}/chokidar-probe/node_modules/chokidar/index.js
+        run: node scripts/chokidar-prototype.mjs polling
+
   # Single stable job to mark as required in branch protection; add every new job to `needs`, except codecov.
   gate:
     name: CI Gate
     if: always()
     needs:
       - check
+      - chokidar-prototype
       - test
       - watch-prototype
     runs-on: ubuntu-latest
