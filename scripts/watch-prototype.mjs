@@ -122,11 +122,54 @@ try {
 		),
 		"export {};\n",
 	);
-	await waitForEvent(
-		lastWatch,
-		eventCount,
-		"a write under many non-recursive watches",
-	);
+	try {
+		await waitForEvent(
+			lastWatch,
+			eventCount,
+			"a write under many non-recursive watches",
+		);
+	} catch (error) {
+		const indexes = [
+			0,
+			Math.floor(NON_RECURSIVE_WATCH_COUNT / 2),
+			NON_RECURSIVE_WATCH_COUNT - 1,
+		];
+		const delayedResults = await Promise.all(
+			indexes.map(async (index) => {
+				const watchedDir = manyWatches[index];
+				const initialEventCount = watchedDir.eventCount();
+				fs.writeFileSync(
+					path.join(manyWatchRoot, `source-${index}`, "delayed.ts"),
+					"export {};\n",
+				);
+				try {
+					await waitForEvent(
+						watchedDir,
+						initialEventCount,
+						`delayed write in source-${index}`,
+					);
+					return { index, received: true };
+				} catch {
+					return { index, received: false };
+				}
+			}),
+		);
+		console.error(
+			JSON.stringify(
+				{
+					node: process.version,
+					uv: process.versions.uv,
+					platform: process.platform,
+					osRelease: os.release(),
+					delayedResults,
+					errors: manyWatches.flatMap(({ errors }) => errors),
+				},
+				null,
+				2,
+			),
+		);
+		throw error;
+	}
 	assert.deepEqual(
 		manyWatches.flatMap(({ errors }) => errors),
 		[],

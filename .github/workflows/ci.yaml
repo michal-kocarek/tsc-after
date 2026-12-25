@@ -316,6 +316,12 @@ jobs:
           runtime: node@${{ matrix.node }}
           dest: ${{ runner.temp }}/watch-prototype-runtime
           install: false
+      - name: Report macOS file descriptor limits
+        if: ${{ matrix.os == 'macos' }}
+        shell: bash
+        run: |
+          ulimit -Sn
+          ulimit -Hn
       - name: Verify native watcher behavior
         run: node scripts/watch-prototype.mjs
 
