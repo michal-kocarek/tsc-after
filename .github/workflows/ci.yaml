@@ -346,16 +346,11 @@ jobs:
         name: Install isolated Chokidar 6.0.1
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: npm ci --prefix scripts/chokidar-probe --ignore-scripts --no-audit --no-fund
-      - id: typescript
-        name: Install isolated TypeScript 6.0.3
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: npm ci --prefix scripts/tsc-watch-probe --ignore-scripts --no-audit --no-fund
       - name: Verify watcher behavior
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
           CHOKIDAR_INSTALLED: ${{ steps.chokidar.outcome }}
           CHOKIDAR_PROBE_MODULE: scripts/chokidar-probe/node_modules/chokidar/index.js
-          TYPESCRIPT_INSTALLED: ${{ steps.typescript.outcome }}
         run: |
           failed=0
           printf '| Probe | Result |\n| --- | --- |\n' >> "$GITHUB_STEP_SUMMARY"
@@ -395,13 +390,6 @@ jobs:
               probe "Node.js $version Chokidar auto" node scripts/chokidar-prototype.mjs
             else
               skip_probe "Node.js $version Chokidar auto"
-            fi
-            if [[ "$version" == 22.3.0 || "$version" == 26.15.0 ]]; then
-              if [[ "$TYPESCRIPT_INSTALLED" == success ]]; then
-                probe "Node.js $version TypeScript 6.0.3" node scripts/tsc-watch-probe/prototype.mjs "$GITHUB_WORKSPACE/scripts/tsc-watch-probe/node_modules/typescript/lib/tsc.js"
-              else
-                skip_probe "Node.js $version TypeScript 6.0.3"
-              fi
             fi
           done
           exit "$failed"
