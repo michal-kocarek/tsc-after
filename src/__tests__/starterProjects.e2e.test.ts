@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { describe, it } from "vitest";
 
 import {
-	parseTypeScriptVersion,
+	parseVersion,
 	typescriptVersion,
 } from "../common/typescript/version.ts";
 import {
@@ -22,9 +22,9 @@ import { EXTENDED_E2E_TIMEOUT_MS } from "./timeouts.ts";
 
 const require = createRequire(import.meta.url);
 
-const MINIMUM_TYPESCRIPT_4_2 = parseTypeScriptVersion("4.2.0");
-const MINIMUM_TYPESCRIPT_5_9 = parseTypeScriptVersion("5.9.0");
-const MINIMUM_TYPESCRIPT_6_0 = parseTypeScriptVersion("6.0.0");
+const MINIMUM_TYPESCRIPT_4_2 = parseVersion("4.2.0");
+const MINIMUM_TYPESCRIPT_5_9 = parseVersion("5.9.0");
+const MINIMUM_TYPESCRIPT_6_0 = parseVersion("6.0.0");
 
 const starterProjects: readonly StarterProject[] = [
 	{

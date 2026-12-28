@@ -3,6 +3,7 @@ import path from "node:path";
 
 import type { Project } from "./project.ts";
 
+import { WATCH_CONFIRM_DELAY_MS, WATCH_MTIME_MARGIN_MS } from "./constants.ts";
 import { assertUnreachable, isNodeErrorOf, UserError } from "./errors.ts";
 import {
 	classifyDirEntry,
@@ -22,6 +23,32 @@ export interface CleanupRoot {
 	relativePath: string;
 }
 
+export interface PendingRemoval {
+	firstPlannedAt: number;
+	mtimeMs: number;
+	size: number;
+}
+
+export interface WatchCleanupOptions {
+	/** `Date.now()` at the cycle's start, taken by the controller. */
+	cycleStartedAt: number;
+	/** Files that could produce the output; extra candidates only keep more. */
+	getSourceCandidatePaths: (
+		outputPath: string,
+		root: CleanupRoot,
+	) => readonly string[];
+
+	/**
+	 * Keyed by `normalizePathForComparison`; owned by the controller across
+	 * cycles and mutated by `applyCleanup`.
+	 */
+	pendingRemovals: Map<string, PendingRemoval>;
+	useCaseSensitiveFileNames: boolean;
+}
+
+type HoldBackReason =
+	"awaiting confirmation" | "recently modified" | "source file changed";
+
 interface RootCleanup {
 	root: CleanupRoot;
 	verdicts: readonly Verdict[];
@@ -38,6 +65,7 @@ type SkipReason =
 	| "unknown file type";
 
 type Verdict =
+	| { path: string; reason: HoldBackReason; retryAt: number; type: "heldBack" }
 	| { path: string; reason: SkipReason; type: "skipped" }
 	| { path: string; type: "removeDir" }
 	| { path: string; type: "removeFile" };
@@ -126,45 +154,79 @@ export function planCleanup(
 /**
  * Removes what the plan marks for removal, contents before their directories.
  * Returns the plan's verdicts, with a busy cleanup root reported as skipped.
+ * In watch mode, holds back removals that aren't yet safe (ADR-0001) and never
+ * removes a cleanup root; the controller guarantees that a discarded plan never
+ * reaches this function.
  */
 export function applyCleanup(
 	plan: CleanupPlan,
-	{ dry }: { dry: boolean },
+	{ dry, watch }: { dry: boolean; watch: undefined | WatchCleanupOptions },
 ): CleanupPlan {
-	return plan.map(({ root, verdicts }) => ({
+	if (dry) {
+		return plan;
+	}
+
+	// Paths that stay, so every planned ancestor directory must stay too.
+	const keptPaths: string[] = [];
+	const result = plan.map(({ root, verdicts }) => ({
 		root,
-		verdicts: verdicts.map((verdict): Verdict => {
-			if (dry) {
-				return verdict;
-			}
-			switch (verdict.type) {
-				case "removeDir":
-					try {
-						fs.rmdirSync(verdict.path);
-					} catch (error) {
-						if (
-							verdict.path === root.path &&
-							isNodeErrorOf(error, Error, "EBUSY")
-						) {
-							return {
-								path: verdict.path,
-								reason: "busy directory",
-								type: "skipped",
-							};
-						}
-						throw error;
+		verdicts: verdicts.flatMap((verdict): Verdict[] => {
+			if (watch !== undefined) {
+				if (verdict.type === "removeDir" && verdict.path === root.path) {
+					keptPaths.push(verdict.path);
+					return [];
+				}
+				if (
+					verdict.type === "removeDir" &&
+					keptPaths.some((keptPath) =>
+						isPathInside(
+							verdict.path,
+							keptPath,
+							watch.useCaseSensitiveFileNames,
+						),
+					)
+				) {
+					return [
+						{
+							path: verdict.path,
+							reason: "directory not empty",
+							type: "skipped",
+						},
+					];
+				}
+				if (verdict.type === "removeDir" || verdict.type === "removeFile") {
+					const heldBack = holdBackRemoval(verdict, root, watch);
+					if (heldBack !== undefined) {
+						keptPaths.push(heldBack.path);
+						return [heldBack];
 					}
-					return verdict;
-				case "removeFile":
-					fs.rmSync(verdict.path, { recursive: false });
-					return verdict;
-				case "skipped":
-					return verdict;
-				default:
-					return assertUnreachable(verdict);
+				}
 			}
+			return [removeVerdictPath(verdict, root)];
 		}),
 	}));
+
+	if (watch !== undefined) {
+		const plannedKeys = new Set(
+			plan.flatMap(({ verdicts }) =>
+				verdicts
+					.filter(({ type }) => type === "removeDir" || type === "removeFile")
+					.map(({ path: verdictPath }) =>
+						normalizePathForComparison(
+							verdictPath,
+							watch.useCaseSensitiveFileNames,
+						),
+					),
+			),
+		);
+		for (const key of watch.pendingRemovals.keys()) {
+			if (!plannedKeys.has(key)) {
+				watch.pendingRemovals.delete(key);
+			}
+		}
+	}
+
+	return result;
 }
 
 export function resolveCleanupRoots(
@@ -250,8 +312,114 @@ export function resolveCleanupRoots(
 	);
 }
 
+/**
+ * Checks one planned removal right before it happens, in the order of the
+ * confirmation delay, the freshness guard, and the source check (files only).
+ * Returns the hold-back, or `undefined` once the removal may proceed.
+ */
+function holdBackRemoval(
+	verdict: { path: string; type: "removeDir" | "removeFile" },
+	root: CleanupRoot,
+	{
+		cycleStartedAt,
+		getSourceCandidatePaths,
+		pendingRemovals,
+		useCaseSensitiveFileNames,
+	}: WatchCleanupOptions,
+): Extract<Verdict, { type: "heldBack" }> | undefined {
+	const stat = fs.lstatSync(verdict.path);
+	const key = normalizePathForComparison(
+		verdict.path,
+		useCaseSensitiveFileNames,
+	);
+	const heldBack = (
+		reason: HoldBackReason,
+		retryAt: number,
+	): Extract<Verdict, { type: "heldBack" }> => ({
+		path: verdict.path,
+		reason,
+		retryAt,
+		type: "heldBack",
+	});
+
+	const entry = pendingRemovals.get(key);
+	if (entry?.mtimeMs !== stat.mtimeMs || entry.size !== stat.size) {
+		pendingRemovals.set(key, {
+			firstPlannedAt: cycleStartedAt,
+			mtimeMs: stat.mtimeMs,
+			size: stat.size,
+		});
+		return heldBack(
+			"awaiting confirmation",
+			cycleStartedAt + WATCH_CONFIRM_DELAY_MS,
+		);
+	}
+	if (entry.firstPlannedAt > cycleStartedAt - WATCH_CONFIRM_DELAY_MS) {
+		return heldBack(
+			"awaiting confirmation",
+			entry.firstPlannedAt + WATCH_CONFIRM_DELAY_MS,
+		);
+	}
+
+	if (stat.mtimeMs >= cycleStartedAt - WATCH_MTIME_MARGIN_MS) {
+		return heldBack(
+			"recently modified",
+			stat.mtimeMs + WATCH_MTIME_MARGIN_MS + 1,
+		);
+	}
+
+	if (verdict.type === "removeFile") {
+		for (const candidatePath of getSourceCandidatePaths(verdict.path, root)) {
+			const candidateStat = lstatIfExists(candidatePath);
+			if (
+				candidateStat !== undefined &&
+				candidateStat.ctimeMs >= entry.firstPlannedAt - WATCH_MTIME_MARGIN_MS
+			) {
+				entry.firstPlannedAt = cycleStartedAt;
+				return heldBack(
+					"source file changed",
+					cycleStartedAt + WATCH_CONFIRM_DELAY_MS,
+				);
+			}
+		}
+	}
+
+	pendingRemovals.delete(key);
+	return undefined;
+}
+
 function notADirectoryError(root: CleanupRoot, componentPath: string): string {
 	return `Refusing to clean ${root.name} '${root.relativePath}': '${componentPath}' is not a directory.`;
+}
+
+function removeVerdictPath(verdict: Verdict, root: CleanupRoot): Verdict {
+	switch (verdict.type) {
+		case "heldBack":
+		case "skipped":
+			return verdict;
+		case "removeDir":
+			try {
+				fs.rmdirSync(verdict.path);
+			} catch (error) {
+				if (
+					verdict.path === root.path &&
+					isNodeErrorOf(error, Error, "EBUSY")
+				) {
+					return {
+						path: verdict.path,
+						reason: "busy directory",
+						type: "skipped",
+					};
+				}
+				throw error;
+			}
+			return verdict;
+		case "removeFile":
+			fs.rmSync(verdict.path, { recursive: false });
+			return verdict;
+		default:
+			return assertUnreachable(verdict);
+	}
 }
 
 /**

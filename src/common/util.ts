@@ -1,9 +1,10 @@
 import * as util from "node:util";
 
-import { cliArgsOptions } from "./constants.ts";
+import { cliArgsOptions, WATCH_MIN_NODE_VERSION } from "./constants.ts";
 import { parseCopyEntry } from "./copy.ts";
 import { isNodeErrorOf, UserError } from "./errors.ts";
 import { escapeControlCharacters } from "./paths.ts";
+import { parseVersion } from "./typescript/version.ts";
 
 const EXIT_CODE_ERROR = 1;
 const EXIT_CODE_INVALID_ARGUMENTS = 2;
@@ -32,6 +33,41 @@ export function printError(...messages: string[]): void {
 }
 
 /**
+ * Throws when the running Node.js is older than the watch-mode minimum.
+ */
+export function assertWatchSupported(nodeVersion: string): void {
+	if (parseVersion(nodeVersion) < parseVersion(WATCH_MIN_NODE_VERSION)) {
+		throw new UserError(
+			`Refusing to watch input files: '--watch' requires Node.js 20.19 or newer, found ${nodeVersion}.`,
+		);
+	}
+}
+
+export function formatStatusLine(
+	message: string,
+	{ date, isTTY }: { date: Date; isTTY: boolean },
+): string {
+	const time = date.toLocaleTimeString("en-US", {
+		hour: "2-digit",
+		minute: "2-digit",
+		second: "2-digit",
+	});
+
+	return isTTY
+		? `[${styleText("gray", time)}] ${message}`
+		: `${time} - ${message}`;
+}
+
+export function printStatus(message: string): void {
+	print(
+		formatStatusLine(message, {
+			date: new Date(),
+			isTTY: process.stdout.isTTY,
+		}),
+	);
+}
+
+/**
  * List of error codes that `util.parseArgs()` can throw
  * @see https://nodejs.org/docs/latest/api/errors.html#nodejs-error-codes
  */
@@ -45,6 +81,12 @@ export type ParsedCliArgs = ReturnType<typeof parseArgs>;
 
 export function parseArgs(args: string[]) {
 	const parsed = parseNodeArgs(args);
+
+	if (parsed.values.watch && parsed.values.dry) {
+		throw invalidArgument(
+			"Option '--watch' cannot be specified with option '--dry'.",
+		);
+	}
 
 	if (parsed.values.noClean && parsed.values.copy.length === 0) {
 		throw invalidArgument(

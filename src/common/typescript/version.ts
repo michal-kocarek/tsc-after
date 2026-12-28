@@ -7,7 +7,7 @@ export const TYPESCRIPT_6_0 = 6_000_000;
 export const TYPESCRIPT_7_0 = 7_000_000;
 export const TYPESCRIPT_7_1_2 = 7_001_002;
 
-export function parseTypeScriptVersion(version: string): number {
+export function parseVersion(version: string): number {
 	const match =
 		/^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)(?:-[-.0-9A-Za-z]+)?(?:\+[-.0-9A-Za-z]+)?$/u.exec(
 			version,
@@ -20,4 +20,4 @@ export function parseTypeScriptVersion(version: string): number {
 	return Number(major) * 1_000_000 + Number(minor) * 1_000 + Number(patch);
 }
 
-export const typescriptVersion = parseTypeScriptVersion(ts.version);
+export const typescriptVersion = parseVersion(ts.version);

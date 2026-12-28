@@ -31,5 +31,7 @@ COMMAND LINE FLAGS
 
       --dry, -d  Preview removals and copies without changing files.
 
+    --watch, -w  Watch input files.
+
       --verbose  Enable verbose logging."
 `;

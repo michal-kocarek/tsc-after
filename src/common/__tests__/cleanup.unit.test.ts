@@ -527,7 +527,9 @@ describe(applyCleanup, () => {
 			[],
 		);
 
-		expect(applyCleanup(plan, { dry: false })).toStrictEqual(plan);
+		expect(applyCleanup(plan, { dry: false, watch: undefined })).toStrictEqual(
+			plan,
+		);
 		expect(fs.existsSync(declarationDir)).toBe(false);
 	});
 
@@ -545,7 +547,9 @@ describe(applyCleanup, () => {
 			[],
 		);
 
-		expect(applyCleanup(plan, { dry: false })).toStrictEqual(plan);
+		expect(applyCleanup(plan, { dry: false, watch: undefined })).toStrictEqual(
+			plan,
+		);
 		expect(fs.existsSync(destinationPath)).toBe(false);
 	});
 
@@ -560,7 +564,9 @@ describe(applyCleanup, () => {
 			[],
 		);
 
-		expect(applyCleanup(plan, { dry: true })).toStrictEqual(plan);
+		expect(applyCleanup(plan, { dry: true, watch: undefined })).toStrictEqual(
+			plan,
+		);
 		expect(fs.existsSync(staleFilePath)).toBe(true);
 	});
 
@@ -590,7 +596,7 @@ describe(applyCleanup, () => {
 				originalRmdirSync(dirPath);
 			});
 
-		expect(applyCleanup(plan, { dry: false })).toStrictEqual([
+		expect(applyCleanup(plan, { dry: false, watch: undefined })).toStrictEqual([
 			{
 				root: outDirRoot(projectDir, "dist"),
 				verdicts: [
