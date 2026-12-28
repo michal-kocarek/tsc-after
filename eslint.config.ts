@@ -98,6 +98,17 @@ export default defineConfig(
 		},
 		name: "All source code",
 		rules: {
+			"@eslint-community/eslint-comments/no-use": [
+				"error",
+				{
+					allow: [
+						"eslint-disable-next-line",
+						"eslint-disable",
+						"eslint-enable",
+					],
+				},
+			],
+			"@eslint-community/eslint-comments/require-description": "error",
 			"@typescript-eslint/consistent-type-assertions": [
 				"error",
 				{ assertionStyle: "never" },
@@ -130,6 +141,14 @@ export default defineConfig(
 			"n/no-sync": "off",
 			"no-console": "error",
 			"no-else-return": "error",
+			"no-restricted-globals": [
+				"error",
+				{
+					checkGlobalObject: true,
+					globalObjects: ["global"],
+					globals: ["Reflect"],
+				},
+			],
 			"no-restricted-syntax": ["error", ...SWITCH_RESTRICTIONS],
 			"no-shadow": "error",
 			"no-useless-rename": "error",
