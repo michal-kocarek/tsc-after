@@ -239,6 +239,8 @@ export async function watchAction(args: ParsedCliArgs): Promise<void> {
 	try {
 		await controller.done;
 		if (shutdownSignal !== undefined) {
+			// The handler prevents the default signal termination; re-send it after cleanup
+			// so the parent sees termination by signal rather than a normal exit.
 			process.kill(process.pid, shutdownSignal);
 		}
 	} finally {
