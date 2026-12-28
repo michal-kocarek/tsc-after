@@ -227,6 +227,14 @@ export default defineConfig(
 			"no-restricted-properties": [
 				"error",
 				{
+					message: "Vitest automatically restores spies before each test.",
+					property: "mockRestore",
+				},
+				{
+					message: "Vitest automatically restores spies before each test.",
+					property: "restoreAllMocks",
+				},
+				{
 					message: "Vitest automatically restores environment variables.",
 					property: "unstubAllEnvs",
 				},

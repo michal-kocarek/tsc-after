@@ -22,6 +22,7 @@ export default defineConfig({
 		expect: {
 			requireAssertions: true,
 		},
+		mockReset: true,
 		...(testResultsDir === ""
 			? {}
 			: {
@@ -55,6 +56,7 @@ export default defineConfig({
 				},
 			},
 		],
+		restoreMocks: true,
 		sequence: {
 			concurrent: true,
 			shuffle: {

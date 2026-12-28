@@ -103,6 +103,8 @@ Note that you'll need to run `pnpm build` before `pnpm lint` so that lint rules 
 ## Testing
 
 [Vitest](https://vitest.dev) is used for tests.
+Vitest resets mock implementations and restores spies before each test, but does not unmock modules.
+Keep asynchronous tests that share mocks or spies sequential; concurrent tests can reset or restore each other's mocks.
 Await small independent test operations sequentially for readability; use `Promise.all` when concurrency materially helps, such as with large collections or resource teardown that must attempt every close.
 Run the unit and end-to-end projects directly with the default Node runtime:
 

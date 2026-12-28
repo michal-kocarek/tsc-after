@@ -46,8 +46,6 @@ describe(createWatchController, { concurrent: false }, () => {
 
 	afterEach(() => {
 		vi.useRealTimers();
-		log.mockRestore();
-		error.mockRestore();
 		process.exitCode = originalExitCode;
 	});
 
