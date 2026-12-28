@@ -4,6 +4,7 @@ import {
 	mkdir,
 	readFile,
 	rename,
+	rm,
 	unlink,
 	utimes,
 	writeFile,
@@ -132,6 +133,145 @@ describe("watch", { concurrent: false }, () => {
 				await expect(
 					pathExists(join(projectDir, "dist/index.js")),
 				).resolves.toBe(true);
+			});
+		},
+	);
+
+	it(
+		"follows a changed outDir without cleaning the previous cleanup root",
+		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
+		async ({ expect, onTestFinished, task }) => {
+			await withProject(task, async (projectDir) => {
+				await writeConfig(projectDir);
+				await runTsc([], { cwd: projectDir });
+				await mkdir(join(projectDir, "build"));
+				await writeFile(join(projectDir, "build/stale.js"), "stale");
+				await waitUntilOlderThanMargin();
+				const watch = await startWatch(projectDir, onTestFinished);
+
+				await writeConfig(projectDir, { outDir: "build" });
+
+				await expect(
+					waitForPath(join(projectDir, "build/stale.js"), false),
+				).resolves.toBe(false);
+				await expect(
+					pathExists(join(projectDir, "dist/index.js")),
+				).resolves.toBe(true);
+
+				const secondStalePath = join(projectDir, "build/second-stale.js");
+				await writeFile(secondStalePath, "stale");
+
+				await expect(waitForPath(secondStalePath, false)).resolves.toBe(false);
+				expect(watch.hasExited).toBe(false);
+			});
+		},
+	);
+
+	it(
+		"recovers when the cleanup root is removed and recreated",
+		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
+		async ({ expect, onTestFinished, task }) => {
+			await withProject(task, async (projectDir) => {
+				await writeConfig(projectDir);
+				await runTsc([], { cwd: projectDir });
+				const watch = await startWatch(projectDir, onTestFinished);
+
+				await rm(join(projectDir, "dist"), { force: true, recursive: true });
+				await writeFile(join(projectDir, "src/extra.ts"), "export {};\n");
+				await runTsc([], { cwd: projectDir });
+
+				const stalePath = join(projectDir, "dist/stale.js");
+				await writeFile(stalePath, "stale");
+
+				await expect(waitForPath(stalePath, false)).resolves.toBe(false);
+				expect(watch.hasExited).toBe(false);
+			});
+		},
+	);
+
+	it(
+		"recovers after the project config becomes valid again",
+		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
+		async ({ expect, onTestFinished, task }) => {
+			await withProject(task, async (projectDir) => {
+				await writeConfig(projectDir);
+				await runTsc([], { cwd: projectDir });
+				const watch = await startWatch(projectDir, onTestFinished);
+				const fromIndex = watch.lines.length;
+
+				await writeFile(join(projectDir, "tsconfig.json"), "{");
+				const failure = await watch.waitForLine(/^error: /v, { fromIndex });
+
+				await writeConfig(projectDir);
+				await watch.waitForLine(READY_LINE, { fromIndex: failure.index + 1 });
+
+				expect(watch.hasExited).toBe(false);
+			});
+		},
+	);
+
+	it(
+		"recovers when the first project load fails",
+		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
+		async ({ expect, onTestFinished, task }) => {
+			await withProject(task, async (projectDir) => {
+				await writeFile(join(projectDir, "tsconfig.json"), "{");
+				const watch = startTscAfter(["--watch", "--verbose"], {
+					cwd: projectDir,
+					onTestFinished,
+				});
+				const failure = await watch.waitForLine(/^error: /v);
+
+				expect(watch.lines).not.toContain(READY_LINE);
+
+				await writeConfig(projectDir);
+				await watch.waitForLine(READY_LINE, { fromIndex: failure.index + 1 });
+
+				expect(watch.hasExited).toBe(false);
+			});
+		},
+	);
+
+	it(
+		"recovers when a missing copy source is created",
+		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
+		async ({ expect, onTestFinished, task }) => {
+			await withProject(task, async (projectDir) => {
+				await writeConfig(projectDir);
+				await runTsc([], { cwd: projectDir });
+				const watch = startTscAfter(
+					[
+						"--watch",
+						"--verbose",
+						"--copy",
+						"public/nested/missing.json:assets/missing.json",
+					],
+					{ cwd: projectDir, onTestFinished },
+				);
+				const initialFailure = await watch.waitForLine(/^error: /v);
+
+				await mkdir(join(projectDir, "public"));
+				const publicFailure = await watch.waitForLine(/^error: /v, {
+					fromIndex: initialFailure.index + 1,
+				});
+				await mkdir(join(projectDir, "public/nested"));
+				const nestedFailure = await watch.waitForLine(/^error: /v, {
+					fromIndex: publicFailure.index + 1,
+				});
+
+				await writeFile(
+					join(projectDir, "public/nested/missing.json"),
+					'{"value":1}',
+				);
+
+				await expect(
+					waitForContent(
+						join(projectDir, "dist/assets/missing.json"),
+						'{"value":1}',
+					),
+				).resolves.toBe('{"value":1}');
+				expect(nestedFailure.index).toBeGreaterThan(publicFailure.index);
+				expect(watch.hasExited).toBe(false);
 			});
 		},
 	);
