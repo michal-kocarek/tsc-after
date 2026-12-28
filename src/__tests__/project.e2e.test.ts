@@ -3,12 +3,12 @@ import { lstat, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { describe, it } from "vitest";
 
+import { pathExists } from "./fs.ts";
 import {
+	createProject,
 	e2eDir,
-	pathExists,
 	repositoryRoot,
 	SOURCE_FILE,
-	withProject,
 } from "./project.ts";
 
 describe("e2e projects", () => {
@@ -24,126 +24,48 @@ describe("e2e projects", () => {
 		const prefix = `isolated-${randomUUID()}-`;
 		const fixtureContents = await readFile(fixtureSource, "utf8");
 
-		let secondProjectDir = "";
-		let secondProjectContents = "";
-		let signalSecondReady!: () => void;
-		let releaseSecondProject!: () => void;
-		const secondReady = new Promise<void>((resolve) => {
-			signalSecondReady = resolve;
-		});
-		const secondMayFinish = new Promise<void>((resolve) => {
-			releaseSecondProject = resolve;
-		});
-		const secondProject = withProject(
-			task,
-			async (projectDir) => {
-				secondProjectDir = projectDir;
-				signalSecondReady();
-				await secondMayFinish;
-				secondProjectContents = await readFile(
-					join(projectDir, SOURCE_FILE),
-					"utf8",
-				);
-			},
-			{ prefix },
+		const secondProjectDir = await createProject(task, { prefix });
+		const firstProjectDir = await createProject(task, { prefix });
+		await writeFile(
+			join(firstProjectDir, SOURCE_FILE),
+			"modified fixture copy",
 		);
-
-		await secondReady;
-
-		let firstProjectDir = "";
-		let firstProjectState: {
-			firstProjectParent: string;
-			fixtureContents: string;
-			modifiedContents: string;
-			secondContents: string;
-		};
-		let secondProjectExistsAfterFirst: boolean;
-		try {
-			firstProjectState = await withProject(
-				task,
-				async (projectDir) => {
-					firstProjectDir = projectDir;
-
-					await writeFile(
-						join(projectDir, SOURCE_FILE),
-						"modified fixture copy",
-					);
-
-					return {
-						firstProjectParent: dirname(projectDir),
-						fixtureContents: await readFile(fixtureSource, "utf8"),
-						modifiedContents: await readFile(
-							join(projectDir, SOURCE_FILE),
-							"utf8",
-						),
-						secondContents: await readFile(
-							join(secondProjectDir, SOURCE_FILE),
-							"utf8",
-						),
-					};
-				},
-				{ prefix },
-			);
-
-			secondProjectExistsAfterFirst = await pathExists(secondProjectDir);
-		} finally {
-			releaseSecondProject();
-			await secondProject;
-		}
-
-		const firstProjectExistsAfterCallback = await pathExists(firstProjectDir);
-		const secondProjectExistsAfterCallback = await pathExists(secondProjectDir);
+		const [firstProjectExists, secondProjectExists] = await Promise.all([
+			pathExists(firstProjectDir),
+			pathExists(secondProjectDir),
+		]);
 
 		expect({
-			firstProjectExistsAfterCallback,
-			firstProjectParent: firstProjectState.firstProjectParent,
+			firstProjectContents: await readFile(
+				join(firstProjectDir, SOURCE_FILE),
+				"utf8",
+			),
+			firstProjectExists,
+			firstProjectParent: dirname(firstProjectDir),
 			firstProjectUsesPrefix: basename(firstProjectDir).startsWith(prefix),
-			fixtureContents: firstProjectState.fixtureContents,
-			modifiedContents: firstProjectState.modifiedContents,
 			projectDirsAreUnique: firstProjectDir !== secondProjectDir,
-			secondContentsAfterFirst: secondProjectContents,
-			secondContentsDuringFirst: firstProjectState.secondContents,
-			secondProjectExistsAfterCallback,
-			secondProjectExistsAfterFirst,
+			secondProjectContents: await readFile(
+				join(secondProjectDir, SOURCE_FILE),
+				"utf8",
+			),
+			secondProjectExists,
 			secondProjectUsesPrefix: basename(secondProjectDir).startsWith(prefix),
 		}).toStrictEqual({
-			firstProjectExistsAfterCallback: true,
+			firstProjectContents: "modified fixture copy",
+			firstProjectExists: true,
 			firstProjectParent: e2eDir,
 			firstProjectUsesPrefix: true,
-			fixtureContents,
-			modifiedContents: "modified fixture copy",
 			projectDirsAreUnique: true,
-			secondContentsAfterFirst: fixtureContents,
-			secondContentsDuringFirst: fixtureContents,
-			secondProjectExistsAfterCallback: true,
-			secondProjectExistsAfterFirst: true,
+			secondProjectContents: fixtureContents,
+			secondProjectExists: true,
 			secondProjectUsesPrefix: true,
 		});
 	});
 
-	it("retains a project after its callback throws", async ({
-		expect,
-		task,
-	}) => {
-		let projectDir = "";
-		let callbackError: unknown;
-		const error = new Error("callback failed");
+	it("retains a project after creation", async ({ expect, task }) => {
+		const projectDir = await createProject(task);
 
-		try {
-			await withProject(task, (dirPath) => {
-				projectDir = dirPath;
-				throw error;
-			});
-		} catch (caughtError) {
-			callbackError = caughtError;
-		}
-
-		const projectExistsAfterCallback = await pathExists(projectDir);
-
-		expect({ callbackError, projectExistsAfterCallback }).toStrictEqual({
-			callbackError: error,
-			projectExistsAfterCallback: true,
-		});
+		await expect(pathExists(projectDir)).resolves.toBe(true);
 	});
 
 	it("retains a project when fixture setup fails", async ({ expect, task }) => {
@@ -152,20 +74,12 @@ describe("e2e projects", () => {
 			repositoryRoot,
 			"src/__tests__/fixtures/missing",
 		);
-		let callbackCalled = false;
-
 		let setupError: unknown;
 		try {
-			await withProject(
-				task,
-				() => {
-					callbackCalled = true;
-				},
-				{
-					fixtureDir: missingFixtureDir,
-					prefix,
-				},
-			);
+			await createProject(task, {
+				fixtureDir: missingFixtureDir,
+				prefix,
+			});
 		} catch (error) {
 			setupError = error;
 		}
@@ -180,7 +94,6 @@ describe("e2e projects", () => {
 				: undefined;
 
 		expect({
-			callbackCalled,
 			retainedProjectIsDirectory:
 				retainedProjectDir !== undefined &&
 				(await lstat(retainedProjectDir)).isDirectory(),
@@ -190,7 +103,6 @@ describe("e2e projects", () => {
 				"code" in setupError &&
 				setupError.code === "ENOENT",
 		}).toStrictEqual({
-			callbackCalled: false,
 			retainedProjectIsDirectory: true,
 			retainedProjects: [expect.stringMatching(prefix)],
 			setupFailed: true,

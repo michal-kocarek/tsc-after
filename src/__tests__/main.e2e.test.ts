@@ -2,7 +2,7 @@ import ts from "typescript";
 import { describe, it } from "vitest";
 
 import packageJson from "../../package.json" with { type: "json" };
-import { runTsc, runTscAfter } from "./project.ts";
+import { runTsc, runTscAfter } from "./cli.ts";
 
 // Sanity check as this needs full build
 try {

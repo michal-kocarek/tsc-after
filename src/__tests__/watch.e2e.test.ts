@@ -13,15 +13,9 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { describe, it, vi } from "vitest";
 
-import {
-	ISOLATED_COMPILER_OPTIONS,
-	pathExists,
-	runTsc,
-	startTscAfter,
-	toPlatformSep,
-	withProject,
-	writeJson,
-} from "./project.ts";
+import { runTsc, startTscAfter } from "./cli.ts";
+import { pathExists, toPlatformSep, writeJson } from "./fs.ts";
+import { createProject, ISOLATED_COMPILER_OPTIONS } from "./project.ts";
 import { EXTENDED_E2E_TIMEOUT_MS } from "./timeouts.ts";
 
 const READY_LINE = "tsc-after: Watching for file changes.";
@@ -39,49 +33,45 @@ describe("watch", { concurrent: false }, () => {
 		"copies on startup and removes a stale output only after the confirmation delay",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
-			await withProject(task, async (projectDir) => {
-				await writeConfig(projectDir, {
-					incremental: true,
-					tsBuildInfoFile: "dist/tsconfig.tsbuildinfo",
-				});
-				await writeJson(projectDir, "src/schema.json", { version: 1 });
-				// An empty program gets no build info file.
-				await writeFile(
-					join(projectDir, "src/lib.ts"),
-					"export const a = 1;\n",
-				);
-				await runTsc([], { cwd: projectDir });
-				await writeFile(join(projectDir, "dist/stale.js"), "stale");
-				await waitUntilOlderThanMargin();
-
-				const watch = await startWatch(projectDir, onTestFinished, [
-					"--copy",
-					"src/schema.json:schema.json",
-				]);
-
-				await expect(
-					pathExists(join(projectDir, "dist/schema.json")),
-				).resolves.toBe(true);
-				await expect(
-					pathExists(join(projectDir, "dist/stale.js")),
-				).resolves.toBe(true);
-				expect(watch.lines).toContain(
-					toPlatformSep("Skipped (awaiting confirmation): dist/stale.js"),
-				);
-
-				await expect(
-					waitForPath(join(projectDir, "dist/stale.js"), false),
-				).resolves.toBe(false);
-
-				for (const kept of [
-					"dist/index.js",
-					"dist/lib.js",
-					"dist/schema.json",
-					"dist/tsconfig.tsbuildinfo",
-				]) {
-					await expect(pathExists(join(projectDir, kept))).resolves.toBe(true);
-				}
+			const projectDir = await createProject(task);
+			await writeConfig(projectDir, {
+				incremental: true,
+				tsBuildInfoFile: "dist/tsconfig.tsbuildinfo",
 			});
+			await writeJson(projectDir, "src/schema.json", { version: 1 });
+			// An empty program gets no build info file.
+			await writeFile(join(projectDir, "src/lib.ts"), "export const a = 1;\n");
+			await runTsc([], { cwd: projectDir });
+			await writeFile(join(projectDir, "dist/stale.js"), "stale");
+			await waitUntilOlderThanMargin();
+
+			const watch = await startWatch(projectDir, onTestFinished, [
+				"--copy",
+				"src/schema.json:schema.json",
+			]);
+
+			await expect(
+				pathExists(join(projectDir, "dist/schema.json")),
+			).resolves.toBe(true);
+			await expect(pathExists(join(projectDir, "dist/stale.js"))).resolves.toBe(
+				true,
+			);
+			expect(watch.lines).toContain(
+				toPlatformSep("Skipped (awaiting confirmation): dist/stale.js"),
+			);
+
+			await expect(
+				waitForPath(join(projectDir, "dist/stale.js"), false),
+			).resolves.toBe(false);
+
+			for (const kept of [
+				"dist/index.js",
+				"dist/lib.js",
+				"dist/schema.json",
+				"dist/tsconfig.tsbuildinfo",
+			]) {
+				await expect(pathExists(join(projectDir, kept))).resolves.toBe(true);
+			}
 		},
 	);
 
@@ -89,22 +79,21 @@ describe("watch", { concurrent: false }, () => {
 		"removes the outputs of a deleted source after the delay",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
-			await withProject(task, async (projectDir) => {
-				await writeConfig(projectDir);
-				await runTsc([], { cwd: projectDir });
-				await startWatch(projectDir, onTestFinished);
+			const projectDir = await createProject(task);
+			await writeConfig(projectDir);
+			await runTsc([], { cwd: projectDir });
+			await startWatch(projectDir, onTestFinished);
 
-				await unlink(join(projectDir, "src/lib.ts"));
-				await runTsc([], { cwd: projectDir });
+			await unlink(join(projectDir, "src/lib.ts"));
+			await runTsc([], { cwd: projectDir });
 
-				await expect(
-					waitForPath(join(projectDir, "dist/lib.js"), false),
-				).resolves.toBe(false);
+			await expect(
+				waitForPath(join(projectDir, "dist/lib.js"), false),
+			).resolves.toBe(false);
 
-				await expect(
-					pathExists(join(projectDir, "dist/index.js")),
-				).resolves.toBe(true);
-			});
+			await expect(pathExists(join(projectDir, "dist/index.js"))).resolves.toBe(
+				true,
+			);
 		},
 	);
 
@@ -112,28 +101,27 @@ describe("watch", { concurrent: false }, () => {
 		"removes the outputs of a renamed source and keeps the new ones",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
-			await withProject(task, async (projectDir) => {
-				await writeConfig(projectDir);
-				await runTsc([], { cwd: projectDir });
-				await startWatch(projectDir, onTestFinished);
+			const projectDir = await createProject(task);
+			await writeConfig(projectDir);
+			await runTsc([], { cwd: projectDir });
+			await startWatch(projectDir, onTestFinished);
 
-				await rename(
-					join(projectDir, "src/lib.ts"),
-					join(projectDir, "src/renamed.ts"),
-				);
-				await runTsc([], { cwd: projectDir });
+			await rename(
+				join(projectDir, "src/lib.ts"),
+				join(projectDir, "src/renamed.ts"),
+			);
+			await runTsc([], { cwd: projectDir });
 
-				await expect(
-					waitForPath(join(projectDir, "dist/lib.js"), false),
-				).resolves.toBe(false);
+			await expect(
+				waitForPath(join(projectDir, "dist/lib.js"), false),
+			).resolves.toBe(false);
 
-				await expect(
-					pathExists(join(projectDir, "dist/renamed.js")),
-				).resolves.toBe(true);
-				await expect(
-					pathExists(join(projectDir, "dist/index.js")),
-				).resolves.toBe(true);
-			});
+			await expect(
+				pathExists(join(projectDir, "dist/renamed.js")),
+			).resolves.toBe(true);
+			await expect(pathExists(join(projectDir, "dist/index.js"))).resolves.toBe(
+				true,
+			);
 		},
 	);
 
@@ -141,29 +129,28 @@ describe("watch", { concurrent: false }, () => {
 		"follows a changed outDir without cleaning the previous cleanup root",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
-			await withProject(task, async (projectDir) => {
-				await writeConfig(projectDir);
-				await runTsc([], { cwd: projectDir });
-				await mkdir(join(projectDir, "build"));
-				await writeFile(join(projectDir, "build/stale.js"), "stale");
-				await waitUntilOlderThanMargin();
-				const watch = await startWatch(projectDir, onTestFinished);
+			const projectDir = await createProject(task);
+			await writeConfig(projectDir);
+			await runTsc([], { cwd: projectDir });
+			await mkdir(join(projectDir, "build"));
+			await writeFile(join(projectDir, "build/stale.js"), "stale");
+			await waitUntilOlderThanMargin();
+			const watch = await startWatch(projectDir, onTestFinished);
 
-				await writeConfig(projectDir, { outDir: "build" });
+			await writeConfig(projectDir, { outDir: "build" });
 
-				await expect(
-					waitForPath(join(projectDir, "build/stale.js"), false),
-				).resolves.toBe(false);
-				await expect(
-					pathExists(join(projectDir, "dist/index.js")),
-				).resolves.toBe(true);
+			await expect(
+				waitForPath(join(projectDir, "build/stale.js"), false),
+			).resolves.toBe(false);
+			await expect(pathExists(join(projectDir, "dist/index.js"))).resolves.toBe(
+				true,
+			);
 
-				const secondStalePath = join(projectDir, "build/second-stale.js");
-				await writeFile(secondStalePath, "stale");
+			const secondStalePath = join(projectDir, "build/second-stale.js");
+			await writeFile(secondStalePath, "stale");
 
-				await expect(waitForPath(secondStalePath, false)).resolves.toBe(false);
-				expect(watch.hasExited).toBe(false);
-			});
+			await expect(waitForPath(secondStalePath, false)).resolves.toBe(false);
+			expect(watch.hasExited).toBe(false);
 		},
 	);
 
@@ -171,21 +158,20 @@ describe("watch", { concurrent: false }, () => {
 		"recovers when the cleanup root is removed and recreated",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
-			await withProject(task, async (projectDir) => {
-				await writeConfig(projectDir);
-				await runTsc([], { cwd: projectDir });
-				const watch = await startWatch(projectDir, onTestFinished);
+			const projectDir = await createProject(task);
+			await writeConfig(projectDir);
+			await runTsc([], { cwd: projectDir });
+			const watch = await startWatch(projectDir, onTestFinished);
 
-				await rm(join(projectDir, "dist"), { force: true, recursive: true });
-				await writeFile(join(projectDir, "src/extra.ts"), "export {};\n");
-				await runTsc([], { cwd: projectDir });
+			await rm(join(projectDir, "dist"), { force: true, recursive: true });
+			await writeFile(join(projectDir, "src/extra.ts"), "export {};\n");
+			await runTsc([], { cwd: projectDir });
 
-				const stalePath = join(projectDir, "dist/stale.js");
-				await writeFile(stalePath, "stale");
+			const stalePath = join(projectDir, "dist/stale.js");
+			await writeFile(stalePath, "stale");
 
-				await expect(waitForPath(stalePath, false)).resolves.toBe(false);
-				expect(watch.hasExited).toBe(false);
-			});
+			await expect(waitForPath(stalePath, false)).resolves.toBe(false);
+			expect(watch.hasExited).toBe(false);
 		},
 	);
 
@@ -193,20 +179,19 @@ describe("watch", { concurrent: false }, () => {
 		"recovers after the project config becomes valid again",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
-			await withProject(task, async (projectDir) => {
-				await writeConfig(projectDir);
-				await runTsc([], { cwd: projectDir });
-				const watch = await startWatch(projectDir, onTestFinished);
-				const fromIndex = watch.lines.length;
+			const projectDir = await createProject(task);
+			await writeConfig(projectDir);
+			await runTsc([], { cwd: projectDir });
+			const watch = await startWatch(projectDir, onTestFinished);
+			const fromIndex = watch.lines.length;
 
-				await writeFile(join(projectDir, "tsconfig.json"), "{");
-				const failure = await watch.waitForLine(/^error: /v, { fromIndex });
+			await writeFile(join(projectDir, "tsconfig.json"), "{");
+			const failure = await watch.waitForLine(/^error: /v, { fromIndex });
 
-				await writeConfig(projectDir);
-				await watch.waitForLine(READY_LINE, { fromIndex: failure.index + 1 });
+			await writeConfig(projectDir);
+			await watch.waitForLine(READY_LINE, { fromIndex: failure.index + 1 });
 
-				expect(watch.hasExited).toBe(false);
-			});
+			expect(watch.hasExited).toBe(false);
 		},
 	);
 
@@ -214,21 +199,20 @@ describe("watch", { concurrent: false }, () => {
 		"recovers when the first project load fails",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
-			await withProject(task, async (projectDir) => {
-				await writeFile(join(projectDir, "tsconfig.json"), "{");
-				const watch = startTscAfter(["--watch", "--verbose"], {
-					cwd: projectDir,
-					onTestFinished,
-				});
-				const failure = await watch.waitForLine(/^error: /v);
-
-				expect(watch.lines).not.toContain(READY_LINE);
-
-				await writeConfig(projectDir);
-				await watch.waitForLine(READY_LINE, { fromIndex: failure.index + 1 });
-
-				expect(watch.hasExited).toBe(false);
+			const projectDir = await createProject(task);
+			await writeFile(join(projectDir, "tsconfig.json"), "{");
+			const watch = startTscAfter(["--watch", "--verbose"], {
+				cwd: projectDir,
+				onTestFinished,
 			});
+			const failure = await watch.waitForLine(/^error: /v);
+
+			expect(watch.lines).not.toContain(READY_LINE);
+
+			await writeConfig(projectDir);
+			await watch.waitForLine(READY_LINE, { fromIndex: failure.index + 1 });
+
+			expect(watch.hasExited).toBe(false);
 		},
 	);
 
@@ -236,43 +220,42 @@ describe("watch", { concurrent: false }, () => {
 		"recovers when a missing copy source is created",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
-			await withProject(task, async (projectDir) => {
-				await writeConfig(projectDir);
-				await runTsc([], { cwd: projectDir });
-				const watch = startTscAfter(
-					[
-						"--watch",
-						"--verbose",
-						"--copy",
-						"public/nested/missing.json:assets/missing.json",
-					],
-					{ cwd: projectDir, onTestFinished },
-				);
-				const initialFailure = await watch.waitForLine(/^error: /v);
+			const projectDir = await createProject(task);
+			await writeConfig(projectDir);
+			await runTsc([], { cwd: projectDir });
+			const watch = startTscAfter(
+				[
+					"--watch",
+					"--verbose",
+					"--copy",
+					"public/nested/missing.json:assets/missing.json",
+				],
+				{ cwd: projectDir, onTestFinished },
+			);
+			const initialFailure = await watch.waitForLine(/^error: /v);
 
-				await mkdir(join(projectDir, "public"));
-				const publicFailure = await watch.waitForLine(/^error: /v, {
-					fromIndex: initialFailure.index + 1,
-				});
-				await mkdir(join(projectDir, "public/nested"));
-				const nestedFailure = await watch.waitForLine(/^error: /v, {
-					fromIndex: publicFailure.index + 1,
-				});
-
-				await writeFile(
-					join(projectDir, "public/nested/missing.json"),
-					'{"value":1}',
-				);
-
-				await expect(
-					waitForContent(
-						join(projectDir, "dist/assets/missing.json"),
-						'{"value":1}',
-					),
-				).resolves.toBe('{"value":1}');
-				expect(nestedFailure.index).toBeGreaterThan(publicFailure.index);
-				expect(watch.hasExited).toBe(false);
+			await mkdir(join(projectDir, "public"));
+			const publicFailure = await watch.waitForLine(/^error: /v, {
+				fromIndex: initialFailure.index + 1,
 			});
+			await mkdir(join(projectDir, "public/nested"));
+			const nestedFailure = await watch.waitForLine(/^error: /v, {
+				fromIndex: publicFailure.index + 1,
+			});
+
+			await writeFile(
+				join(projectDir, "public/nested/missing.json"),
+				'{"value":1}',
+			);
+
+			await expect(
+				waitForContent(
+					join(projectDir, "dist/assets/missing.json"),
+					'{"value":1}',
+				),
+			).resolves.toBe('{"value":1}');
+			expect(nestedFailure.index).toBeGreaterThan(publicFailure.index);
+			expect(watch.hasExited).toBe(false);
 		},
 	);
 
@@ -280,37 +263,33 @@ describe("watch", { concurrent: false }, () => {
 		"keeps all outputs when a source is added or edited",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
-			await withProject(task, async (projectDir) => {
-				await writeConfig(projectDir);
-				await runTsc([], { cwd: projectDir });
-				const watch = await startWatch(projectDir, onTestFinished);
+			const projectDir = await createProject(task);
+			await writeConfig(projectDir);
+			await runTsc([], { cwd: projectDir });
+			const watch = await startWatch(projectDir, onTestFinished);
 
-				await writeFile(join(projectDir, "src/extra.ts"), "export {};\n");
-				await writeFile(
-					join(projectDir, "src/lib.ts"),
-					"export const a = 1;\n",
-				);
-				await runTsc([], { cwd: projectDir });
-				const fromIndex = watch.lines.length;
+			await writeFile(join(projectDir, "src/extra.ts"), "export {};\n");
+			await writeFile(join(projectDir, "src/lib.ts"), "export const a = 1;\n");
+			await runTsc([], { cwd: projectDir });
+			const fromIndex = watch.lines.length;
 
-				await watch.waitForLine(
-					toPlatformSep("Skipped (expected output file): dist/extra.js"),
-					{ fromIndex },
-				);
-				await sleep(SURVIVAL_WINDOW_MS);
+			await watch.waitForLine(
+				toPlatformSep("Skipped (expected output file): dist/extra.js"),
+				{ fromIndex },
+			);
+			await sleep(SURVIVAL_WINDOW_MS);
 
-				expect(
-					watch.lines
-						.slice(fromIndex)
-						.filter((line) => line.startsWith("Removed")),
-				).toStrictEqual([]);
+			expect(
+				watch.lines
+					.slice(fromIndex)
+					.filter((line) => line.startsWith("Removed")),
+			).toStrictEqual([]);
 
-				for (const kept of ["index", "lib", "extra"]) {
-					await expect(
-						pathExists(join(projectDir, `dist/${kept}.js`)),
-					).resolves.toBe(true);
-				}
-			});
+			for (const kept of ["index", "lib", "extra"]) {
+				await expect(
+					pathExists(join(projectDir, `dist/${kept}.js`)),
+				).resolves.toBe(true);
+			}
 		},
 	);
 
@@ -318,28 +297,27 @@ describe("watch", { concurrent: false }, () => {
 		"removes the outputs of a deleted source that nothing imports",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
-			await withProject(task, async (projectDir) => {
-				await writeConfig(projectDir, {}, { include: ["src/**/*.ts"] });
-				await writeFile(join(projectDir, "src/index.ts"), 'import "./used";\n');
-				await writeFile(join(projectDir, "src/used.ts"), "export {};\n");
-				await writeFile(join(projectDir, "src/orphan.ts"), "export {};\n");
-				await runTsc([], { cwd: projectDir });
-				await startWatch(projectDir, onTestFinished);
+			const projectDir = await createProject(task);
+			await writeConfig(projectDir, {}, { include: ["src/**/*.ts"] });
+			await writeFile(join(projectDir, "src/index.ts"), 'import "./used";\n');
+			await writeFile(join(projectDir, "src/used.ts"), "export {};\n");
+			await writeFile(join(projectDir, "src/orphan.ts"), "export {};\n");
+			await runTsc([], { cwd: projectDir });
+			await startWatch(projectDir, onTestFinished);
 
-				await unlink(join(projectDir, "src/orphan.ts"));
-				await runTsc([], { cwd: projectDir });
+			await unlink(join(projectDir, "src/orphan.ts"));
+			await runTsc([], { cwd: projectDir });
 
-				await expect(
-					waitForPath(join(projectDir, "dist/orphan.js"), false),
-				).resolves.toBe(false);
+			await expect(
+				waitForPath(join(projectDir, "dist/orphan.js"), false),
+			).resolves.toBe(false);
 
-				await expect(
-					pathExists(join(projectDir, "dist/index.js")),
-				).resolves.toBe(true);
-				await expect(
-					pathExists(join(projectDir, "dist/used.js")),
-				).resolves.toBe(true);
-			});
+			await expect(pathExists(join(projectDir, "dist/index.js"))).resolves.toBe(
+				true,
+			);
+			await expect(pathExists(join(projectDir, "dist/used.js"))).resolves.toBe(
+				true,
+			);
 		},
 	);
 
@@ -347,35 +325,34 @@ describe("watch", { concurrent: false }, () => {
 		"removes the outputs of a deleted source although noEmitOnError blocks emit",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
-			await withProject(task, async (projectDir) => {
-				await writeConfig(projectDir, { noEmitOnError: true });
-				await writeFile(
-					join(projectDir, "src/broken.ts"),
-					"export const value = 1;\n",
-				);
-				await runTsc([], { cwd: projectDir });
-				await startWatch(projectDir, onTestFinished);
+			const projectDir = await createProject(task);
+			await writeConfig(projectDir, { noEmitOnError: true });
+			await writeFile(
+				join(projectDir, "src/broken.ts"),
+				"export const value = 1;\n",
+			);
+			await runTsc([], { cwd: projectDir });
+			await startWatch(projectDir, onTestFinished);
 
-				await writeFile(
-					join(projectDir, "src/broken.ts"),
-					'export const value: number = "text";\n',
-				);
-				await unlink(join(projectDir, "src/lib.ts"));
-				const compilation = await runTsc([], {
-					allowFailure: true,
-					cwd: projectDir,
-				});
-
-				expect(compilation.exitCode).not.toBe(0);
-
-				await expect(
-					waitForPath(join(projectDir, "dist/lib.js"), false),
-				).resolves.toBe(false);
-
-				await expect(
-					pathExists(join(projectDir, "dist/broken.js")),
-				).resolves.toBe(true);
+			await writeFile(
+				join(projectDir, "src/broken.ts"),
+				'export const value: number = "text";\n',
+			);
+			await unlink(join(projectDir, "src/lib.ts"));
+			const compilation = await runTsc([], {
+				allowFailure: true,
+				cwd: projectDir,
 			});
+
+			expect(compilation.exitCode).not.toBe(0);
+
+			await expect(
+				waitForPath(join(projectDir, "dist/lib.js"), false),
+			).resolves.toBe(false);
+
+			await expect(
+				pathExists(join(projectDir, "dist/broken.js")),
+			).resolves.toBe(true);
 		},
 	);
 
@@ -398,24 +375,23 @@ describe("watch", { concurrent: false }, () => {
 			"mirrors an added file",
 			{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 			async ({ expect, onTestFinished, task }) => {
-				await withProject(task, async (projectDir) => {
-					await setup(projectDir, onTestFinished);
+				const projectDir = await createProject(task);
+				await setup(projectDir, onTestFinished);
 
-					await mkdir(join(projectDir, "public/nested/deeper"), {
-						recursive: true,
-					});
-					await writeFile(join(projectDir, "public/nested/deeper/b.txt"), "b");
-
-					await expect(
-						waitForContent(
-							join(projectDir, "dist/assets/nested/deeper/b.txt"),
-							"b",
-						),
-					).resolves.toBe("b");
-					await expect(
-						waitForContent(join(projectDir, "dist/assets/nested/a.txt"), "one"),
-					).resolves.toBe("one");
+				await mkdir(join(projectDir, "public/nested/deeper"), {
+					recursive: true,
 				});
+				await writeFile(join(projectDir, "public/nested/deeper/b.txt"), "b");
+
+				await expect(
+					waitForContent(
+						join(projectDir, "dist/assets/nested/deeper/b.txt"),
+						"b",
+					),
+				).resolves.toBe("b");
+				await expect(
+					waitForContent(join(projectDir, "dist/assets/nested/a.txt"), "one"),
+				).resolves.toBe("one");
 			},
 		);
 
@@ -423,18 +399,17 @@ describe("watch", { concurrent: false }, () => {
 			"mirrors an edited file",
 			{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 			async ({ expect, onTestFinished, task }) => {
-				await withProject(task, async (projectDir) => {
-					await setup(projectDir, onTestFinished);
+				const projectDir = await createProject(task);
+				await setup(projectDir, onTestFinished);
 
-					await writeFile(join(projectDir, "public/nested/a.txt"), "edited!");
+				await writeFile(join(projectDir, "public/nested/a.txt"), "edited!");
 
-					await expect(
-						waitForContent(
-							join(projectDir, "dist/assets/nested/a.txt"),
-							"edited!",
-						),
-					).resolves.toBe("edited!");
-				});
+				await expect(
+					waitForContent(
+						join(projectDir, "dist/assets/nested/a.txt"),
+						"edited!",
+					),
+				).resolves.toBe("edited!");
 			},
 		);
 
@@ -442,15 +417,14 @@ describe("watch", { concurrent: false }, () => {
 			"mirrors a deleted file",
 			{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 			async ({ expect, onTestFinished, task }) => {
-				await withProject(task, async (projectDir) => {
-					await setup(projectDir, onTestFinished);
+				const projectDir = await createProject(task);
+				await setup(projectDir, onTestFinished);
 
-					await unlink(join(projectDir, "public/nested/a.txt"));
+				await unlink(join(projectDir, "public/nested/a.txt"));
 
-					await expect(
-						waitForPath(join(projectDir, "dist/assets/nested/a.txt"), false),
-					).resolves.toBe(false);
-				});
+				await expect(
+					waitForPath(join(projectDir, "dist/assets/nested/a.txt"), false),
+				).resolves.toBe(false);
 			},
 		);
 
@@ -458,24 +432,23 @@ describe("watch", { concurrent: false }, () => {
 			"mirrors a renamed file",
 			{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 			async ({ expect, onTestFinished, task }) => {
-				await withProject(task, async (projectDir) => {
-					await setup(projectDir, onTestFinished);
+				const projectDir = await createProject(task);
+				await setup(projectDir, onTestFinished);
 
-					await rename(
-						join(projectDir, "public/nested/a.txt"),
-						join(projectDir, "public/nested/renamed.txt"),
-					);
+				await rename(
+					join(projectDir, "public/nested/a.txt"),
+					join(projectDir, "public/nested/renamed.txt"),
+				);
 
-					await expect(
-						waitForContent(
-							join(projectDir, "dist/assets/nested/renamed.txt"),
-							"one",
-						),
-					).resolves.toBe("one");
-					await expect(
-						waitForPath(join(projectDir, "dist/assets/nested/a.txt"), false),
-					).resolves.toBe(false);
-				});
+				await expect(
+					waitForContent(
+						join(projectDir, "dist/assets/nested/renamed.txt"),
+						"one",
+					),
+				).resolves.toBe("one");
+				await expect(
+					waitForPath(join(projectDir, "dist/assets/nested/a.txt"), false),
+				).resolves.toBe(false);
 			},
 		);
 
@@ -483,31 +456,24 @@ describe("watch", { concurrent: false }, () => {
 			"mirrors an atomic save",
 			{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 			async ({ expect, onTestFinished, task }) => {
-				await withProject(task, async (projectDir) => {
-					await setup(projectDir, onTestFinished);
+				const projectDir = await createProject(task);
+				await setup(projectDir, onTestFinished);
 
-					await writeFile(
-						join(projectDir, "public/nested/a.txt.tmp"),
+				await writeFile(join(projectDir, "public/nested/a.txt.tmp"), "saved!");
+				await rename(
+					join(projectDir, "public/nested/a.txt.tmp"),
+					join(projectDir, "public/nested/a.txt"),
+				);
+
+				await expect(
+					waitForContent(
+						join(projectDir, "dist/assets/nested/a.txt"),
 						"saved!",
-					);
-					await rename(
-						join(projectDir, "public/nested/a.txt.tmp"),
-						join(projectDir, "public/nested/a.txt"),
-					);
-
-					await expect(
-						waitForContent(
-							join(projectDir, "dist/assets/nested/a.txt"),
-							"saved!",
-						),
-					).resolves.toBe("saved!");
-					await expect(
-						waitForPath(
-							join(projectDir, "dist/assets/nested/a.txt.tmp"),
-							false,
-						),
-					).resolves.toBe(false);
-				});
+					),
+				).resolves.toBe("saved!");
+				await expect(
+					waitForPath(join(projectDir, "dist/assets/nested/a.txt.tmp"), false),
+				).resolves.toBe(false);
 			},
 		);
 	});
@@ -516,28 +482,27 @@ describe("watch", { concurrent: false }, () => {
 		"settles after its own copy without looping",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
-			await withProject(task, async (projectDir) => {
-				await writeConfig(projectDir);
-				await mkdir(join(projectDir, "public"));
-				await runTsc([], { cwd: projectDir });
-				const watch = await startWatch(
-					projectDir,
-					onTestFinished,
-					["--copy", "public:assets"],
-					false,
-				);
+			const projectDir = await createProject(task);
+			await writeConfig(projectDir);
+			await mkdir(join(projectDir, "public"));
+			await runTsc([], { cwd: projectDir });
+			const watch = await startWatch(
+				projectDir,
+				onTestFinished,
+				["--copy", "public:assets"],
+				false,
+			);
 
-				const fromIndex = watch.lines.length;
-				await writeFile(join(projectDir, "public/a.txt"), "a");
-				await watch.waitForLine(/^tsc-after: Copied 1 file/v, { fromIndex });
-				const settledCount = watch.lines.length;
-				await sleep(QUIET_WINDOW_MS);
+			const fromIndex = watch.lines.length;
+			await writeFile(join(projectDir, "public/a.txt"), "a");
+			await watch.waitForLine(/^tsc-after: Copied 1 file/v, { fromIndex });
+			const settledCount = watch.lines.length;
+			await sleep(QUIET_WINDOW_MS);
 
-				expect(watch.lines.slice(settledCount)).toStrictEqual([]);
-				expect(
-					watch.lines.filter((line) => line.includes("Files keep changing")),
-				).toStrictEqual([]);
-			});
+			expect(watch.lines.slice(settledCount)).toStrictEqual([]);
+			expect(
+				watch.lines.filter((line) => line.includes("Files keep changing")),
+			).toStrictEqual([]);
 		},
 	);
 
@@ -545,25 +510,24 @@ describe("watch", { concurrent: false }, () => {
 		"keeps a freshly modified output whose source is gone",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
-			await withProject(task, async (projectDir) => {
-				await writeConfig(projectDir);
-				await runTsc([], { cwd: projectDir });
-				const watch = await startWatch(projectDir, onTestFinished);
-				const fromIndex = watch.lines.length;
+			const projectDir = await createProject(task);
+			await writeConfig(projectDir);
+			await runTsc([], { cwd: projectDir });
+			const watch = await startWatch(projectDir, onTestFinished);
+			const fromIndex = watch.lines.length;
 
-				// Dated ahead so the output is still fresh when the confirming cycle runs.
-				const freshPath = join(projectDir, "dist/fresh.js");
-				await writeFile(freshPath, "fresh");
-				const future = new Date(Date.now() + FUTURE_MTIME_OFFSET_MS);
-				await utimes(freshPath, future, future);
+			// Dated ahead so the output is still fresh when the confirming cycle runs.
+			const freshPath = join(projectDir, "dist/fresh.js");
+			await writeFile(freshPath, "fresh");
+			const future = new Date(Date.now() + FUTURE_MTIME_OFFSET_MS);
+			await utimes(freshPath, future, future);
 
-				await watch.waitForLine(
-					toPlatformSep("Skipped (recently modified): dist/fresh.js"),
-					{ fromIndex },
-				);
+			await watch.waitForLine(
+				toPlatformSep("Skipped (recently modified): dist/fresh.js"),
+				{ fromIndex },
+			);
 
-				await expect(pathExists(freshPath)).resolves.toBe(true);
-			});
+			await expect(pathExists(freshPath)).resolves.toBe(true);
 		},
 	);
 
@@ -571,28 +535,27 @@ describe("watch", { concurrent: false }, () => {
 		"keeps the output of a source that is deleted and restored within the delay",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
-			await withProject(task, async (projectDir) => {
-				await writeConfig(projectDir);
-				await runTsc([], { cwd: projectDir });
-				await waitUntilOlderThanMargin();
-				const watch = await startWatch(projectDir, onTestFinished);
-				const sourcePath = join(projectDir, "src/lib.ts");
+			const projectDir = await createProject(task);
+			await writeConfig(projectDir);
+			await runTsc([], { cwd: projectDir });
+			await waitUntilOlderThanMargin();
+			const watch = await startWatch(projectDir, onTestFinished);
+			const sourcePath = join(projectDir, "src/lib.ts");
 
-				await unlink(sourcePath);
-				const planned = await watch.waitForLine(
-					toPlatformSep("Skipped (awaiting confirmation): dist/lib.js"),
-				);
-				await writeFile(sourcePath, "");
-				await watch.waitForLine(
-					toPlatformSep("Skipped (expected output file): dist/lib.js"),
-					{ fromIndex: planned.index + 1 },
-				);
-				await sleep(SURVIVAL_WINDOW_MS);
+			await unlink(sourcePath);
+			const planned = await watch.waitForLine(
+				toPlatformSep("Skipped (awaiting confirmation): dist/lib.js"),
+			);
+			await writeFile(sourcePath, "");
+			await watch.waitForLine(
+				toPlatformSep("Skipped (expected output file): dist/lib.js"),
+				{ fromIndex: planned.index + 1 },
+			);
+			await sleep(SURVIVAL_WINDOW_MS);
 
-				await expect(pathExists(join(projectDir, "dist/lib.js"))).resolves.toBe(
-					true,
-				);
-			});
+			await expect(pathExists(join(projectDir, "dist/lib.js"))).resolves.toBe(
+				true,
+			);
 		},
 	);
 
@@ -600,25 +563,24 @@ describe("watch", { concurrent: false }, () => {
 		"refuses an unsafe recursive watch but keeps running",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
-			await withProject(task, async (projectDir) => {
-				await writeConfig(projectDir);
-				await runTsc([], { cwd: projectDir });
+			const projectDir = await createProject(task);
+			await writeConfig(projectDir);
+			await runTsc([], { cwd: projectDir });
 
-				// The home directory inside outDir makes outDir "at or above the home directory".
-				const watch = startTscAfter(["--watch", "--verbose"], {
-					cwd: projectDir,
-					env: { HOME: join(projectDir, "dist") },
-					onTestFinished,
-				});
-
-				await watch.waitForLine(
-					/^error: Refusing to watch '.*dist' recursively: it is at or above the home directory\.$/v,
-				);
-				await sleep(QUIET_WINDOW_MS / 4);
-
-				expect(watch.hasExited).toBe(false);
-				expect(watch.lines).not.toContain(READY_LINE);
+			// The home directory inside outDir makes outDir "at or above the home directory".
+			const watch = startTscAfter(["--watch", "--verbose"], {
+				cwd: projectDir,
+				env: { HOME: join(projectDir, "dist") },
+				onTestFinished,
 			});
+
+			await watch.waitForLine(
+				/^error: Refusing to watch '.*dist' recursively: it is at or above the home directory\.$/v,
+			);
+			await sleep(QUIET_WINDOW_MS / 4);
+
+			expect(watch.hasExited).toBe(false);
+			expect(watch.lines).not.toContain(READY_LINE);
 		},
 	);
 
@@ -626,20 +588,19 @@ describe("watch", { concurrent: false }, () => {
 		"exits by SIGINT without further output",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
-			await withProject(task, async (projectDir) => {
-				await writeConfig(projectDir);
-				const watch = await startWatch(projectDir, onTestFinished);
-				const lineCount = watch.lines.length;
+			const projectDir = await createProject(task);
+			await writeConfig(projectDir);
+			const watch = await startWatch(projectDir, onTestFinished);
+			const lineCount = watch.lines.length;
 
-				const outcome = await watch.kill("SIGINT");
-				await sleep(POLL_INTERVAL_MS);
+			const outcome = await watch.kill("SIGINT");
+			await sleep(POLL_INTERVAL_MS);
 
-				expect(outcome).toStrictEqual({
-					exitCode: undefined,
-					signal: "SIGINT",
-				});
-				expect(watch.lines).toHaveLength(lineCount);
+			expect(outcome).toStrictEqual({
+				exitCode: undefined,
+				signal: "SIGINT",
 			});
+			expect(watch.lines).toHaveLength(lineCount);
 		},
 	);
 });

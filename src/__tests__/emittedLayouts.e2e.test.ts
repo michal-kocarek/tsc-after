@@ -3,17 +3,12 @@ import { dirname, join } from "node:path";
 import { describe, it } from "vitest";
 
 import { typescriptVersion } from "../common/typescript/version.ts";
+import { listEmittedFiles, runTscAfter, withCleanModes } from "./cli.ts";
+import { pathExists, readTree, toPlatformSep, writeJson } from "./fs.ts";
 import {
+	createProject,
 	ISOLATED_COMPILER_OPTIONS,
-	listEmittedFiles,
-	pathExists,
-	readTree,
 	repositoryRoot,
-	runTscAfter,
-	toPlatformSep,
-	withCleanModes,
-	withProject,
-	writeJson,
 } from "./project.ts";
 
 interface EmittedLayout {
@@ -437,147 +432,139 @@ describe("emitted output layouts", () => {
 	it.for(withCleanModes([{ name: "empty separate cleanup roots" }]))(
 		"reports both $name ($mode)",
 		async ({ args }, { expect, task }) => {
-			await withProject(task, async (projectDir) => {
-				await writeJson(projectDir, "tsconfig.json", {
-					compilerOptions: {
-						...ISOLATED_COMPILER_OPTIONS,
-						declaration: true,
-						declarationDir: "types",
-						outDir: "dist",
-						rootDir: "src",
-					},
-					include: ["src"],
-				});
-				await listEmittedFiles(projectDir);
-
-				const cleanup = await runTscAfter(args, { cwd: projectDir });
-
-				expect(cleanup.stdout).toContain("Nothing to remove from dist");
-				expect(cleanup.stdout).toContain("Nothing to remove from types");
+			const projectDir = await createProject(task);
+			await writeJson(projectDir, "tsconfig.json", {
+				compilerOptions: {
+					...ISOLATED_COMPILER_OPTIONS,
+					declaration: true,
+					declarationDir: "types",
+					outDir: "dist",
+					rootDir: "src",
+				},
+				include: ["src"],
 			});
+			await listEmittedFiles(projectDir);
+
+			const cleanup = await runTscAfter(args, { cwd: projectDir });
+
+			expect(cleanup.stdout).toContain("Nothing to remove from dist");
+			expect(cleanup.stdout).toContain("Nothing to remove from types");
 		},
 	);
 
 	it.for(withCleanModes(emittedLayouts))(
 		"matches tsc output for $name ($mode)",
 		async ({ args, mode, ...layout }, { expect, task }) => {
-			await withProject(
+			const projectDir = await createProject(
 				task,
-				async (projectDir) => {
-					for (const [fileName, contents] of Object.entries(
-						layout.sourceFiles,
-					)) {
-						const filePath = join(projectDir, fileName);
-						await mkdir(dirname(filePath), { recursive: true });
-						await writeFile(filePath, contents);
-					}
-
-					const tsconfig = {
-						compilerOptions: {
-							...ISOLATED_COMPILER_OPTIONS,
-							outDir: "dist",
-							...layout.compilerOptions,
-						},
-						...(layout.files === undefined ? {} : { files: layout.files }),
-						...(layout.include === undefined
-							? {}
-							: { include: layout.include }),
-					};
-					await writeJson(projectDir, "tsconfig.json", tsconfig);
-
-					if (layout.expectedEmittedFiles !== undefined) {
-						await expect(pathExists(join(projectDir, "dist"))).resolves.toBe(
-							false,
-						);
-					}
-					let emittedFiles = await listEmittedFiles(projectDir);
-					if (layout.expectedEmittedFiles !== undefined) {
-						// TypeScript 4.2–5.3 emits files for this layout but does not list them.
-						emittedFiles = Object.keys(await readTree(projectDir))
-							.filter((fileName) => fileName.startsWith("dist/"))
-							.sort();
-
-						expect(emittedFiles).toStrictEqual(layout.expectedEmittedFiles);
-					}
-
-					const staleFiles = [...STALE_FILES, ...(layout.staleFiles ?? [])];
-					for (const fileName of staleFiles) {
-						const filePath = join(projectDir, fileName);
-						await mkdir(dirname(filePath), { recursive: true });
-						await writeFile(filePath, "stale");
-					}
-
-					expect(emittedFiles.length).toBeGreaterThan(0);
-
-					const sourceContents = await Promise.all(
-						Object.keys(layout.sourceFiles).map((fileName) =>
-							readFile(join(projectDir, fileName), "utf8"),
-						),
-					);
-					const configContents = await readFile(
-						join(projectDir, "tsconfig.json"),
-						"utf8",
-					);
-					const cleanup = await runTscAfter(args, { cwd: projectDir });
-
-					expect(cleanup.exitCode).toBe(0);
-					expect(cleanup.stderr).toBe("");
-
-					if (layout.cleanupRoots !== undefined) {
-						const summaryLines = cleanup.stdout
-							.split("\n")
-							.filter((line) => line.startsWith("tsc-after:"));
-
-						expect(summaryLines).toHaveLength(layout.cleanupRoots.length);
-
-						for (const cleanupRoot of layout.cleanupRoots) {
-							expect(
-								summaryLines.some((line) =>
-									line.endsWith(`from ${toPlatformSep(cleanupRoot)}`),
-								),
-							).toBe(true);
-						}
-					}
-
-					for (const fileName of emittedFiles) {
-						await expect(
-							pathExists(join(projectDir, fileName)),
-							`Expected emitted output to remain after cleanup: ${fileName}`,
-						).resolves.toBe(true);
-
-						if (mode === "dry") {
-							expect(cleanup.stdout.split("\n")).not.toContain(
-								`Would remove file: ${toPlatformSep(fileName)}`,
-							);
-						}
-					}
-
-					for (const fileName of staleFiles) {
-						await expect(pathExists(join(projectDir, fileName))).resolves.toBe(
-							mode === "dry",
-						);
-
-						if (mode === "dry") {
-							expect(cleanup.stdout).toContain(
-								`Would remove file: ${toPlatformSep(fileName)}`,
-							);
-						}
-					}
-
-					expect(
-						await Promise.all(
-							Object.keys(layout.sourceFiles).map((fileName) =>
-								readFile(join(projectDir, fileName), "utf8"),
-							),
-						),
-					).toStrictEqual(sourceContents);
-					expect(
-						await readFile(join(projectDir, "tsconfig.json"), "utf8"),
-					).toBe(configContents);
-				},
 				layout.fixtureDir === undefined
 					? {}
 					: { fixtureDir: layout.fixtureDir },
+			);
+			for (const [fileName, contents] of Object.entries(layout.sourceFiles)) {
+				const filePath = join(projectDir, fileName);
+				await mkdir(dirname(filePath), { recursive: true });
+				await writeFile(filePath, contents);
+			}
+
+			const tsconfig = {
+				compilerOptions: {
+					...ISOLATED_COMPILER_OPTIONS,
+					outDir: "dist",
+					...layout.compilerOptions,
+				},
+				...(layout.files === undefined ? {} : { files: layout.files }),
+				...(layout.include === undefined ? {} : { include: layout.include }),
+			};
+			await writeJson(projectDir, "tsconfig.json", tsconfig);
+
+			const expectedEmittedFiles = layout.expectedEmittedFiles;
+			const outDirExistsBeforeListing = await pathExists(
+				join(projectDir, "dist"),
+			);
+			const listedEmittedFiles = await listEmittedFiles(projectDir);
+			// TypeScript 4.2–5.3 emits files for this layout but does not list them.
+			const emittedFiles =
+				expectedEmittedFiles === undefined
+					? listedEmittedFiles
+					: Object.keys(await readTree(projectDir))
+							.filter((fileName) => fileName.startsWith("dist/"))
+							.sort();
+
+			expect(
+				expectedEmittedFiles === undefined || !outDirExistsBeforeListing,
+			).toBe(true);
+			expect(emittedFiles).toStrictEqual(expectedEmittedFiles ?? emittedFiles);
+
+			const staleFiles = [...STALE_FILES, ...(layout.staleFiles ?? [])];
+			for (const fileName of staleFiles) {
+				const filePath = join(projectDir, fileName);
+				await mkdir(dirname(filePath), { recursive: true });
+				await writeFile(filePath, "stale");
+			}
+
+			expect(emittedFiles.length).toBeGreaterThan(0);
+
+			const sourceContents = await Promise.all(
+				Object.keys(layout.sourceFiles).map((fileName) =>
+					readFile(join(projectDir, fileName), "utf8"),
+				),
+			);
+			const configContents = await readFile(
+				join(projectDir, "tsconfig.json"),
+				"utf8",
+			);
+			const cleanup = await runTscAfter(args, { cwd: projectDir });
+
+			expect(cleanup.exitCode).toBe(0);
+			expect(cleanup.stderr).toBe("");
+
+			const summaryLines = cleanup.stdout
+				.split("\n")
+				.filter((line) => line.startsWith("tsc-after:"));
+
+			expect(
+				layout.cleanupRoots === undefined ||
+					(summaryLines.length === layout.cleanupRoots.length &&
+						layout.cleanupRoots.every((cleanupRoot) =>
+							summaryLines.some((line) =>
+								line.endsWith(`from ${toPlatformSep(cleanupRoot)}`),
+							),
+						)),
+			).toBe(true);
+
+			for (const fileName of emittedFiles) {
+				await expect(
+					pathExists(join(projectDir, fileName)),
+					`Expected emitted output to remain after cleanup: ${fileName}`,
+				).resolves.toBe(true);
+
+				expect(cleanup.stdout.split("\n")).not.toContain(
+					`Would remove file: ${toPlatformSep(fileName)}`,
+				);
+			}
+
+			for (const fileName of staleFiles) {
+				await expect(pathExists(join(projectDir, fileName))).resolves.toBe(
+					mode === "dry",
+				);
+
+				expect(
+					cleanup.stdout.includes(
+						`Would remove file: ${toPlatformSep(fileName)}`,
+					),
+				).toBe(mode === "dry");
+			}
+
+			expect(
+				await Promise.all(
+					Object.keys(layout.sourceFiles).map((fileName) =>
+						readFile(join(projectDir, fileName), "utf8"),
+					),
+				),
+			).toStrictEqual(sourceContents);
+			expect(await readFile(join(projectDir, "tsconfig.json"), "utf8")).toBe(
+				configContents,
 			);
 		},
 	);
@@ -585,35 +572,34 @@ describe("emitted output layouts", () => {
 	it.for(withCleanModes([{ name: "inherited rootDir" }]))(
 		"accepts $name ($mode)",
 		async ({ args, mode }, { expect, task }) => {
-			await withProject(task, async (projectDir) => {
-				await writeJson(projectDir, "base.json", {
-					compilerOptions: { rootDir: "src" },
-				});
-				await writeJson(projectDir, "tsconfig.json", {
-					compilerOptions: { ...ISOLATED_COMPILER_OPTIONS, outDir: "dist" },
-					extends: "./base.json",
-					include: ["src"],
-				});
-				const emittedFiles = await listEmittedFiles(projectDir);
-
-				expect(emittedFiles.length).toBeGreaterThan(0);
-
-				await writeFile(join(projectDir, "dist/stale.js"), "stale");
-
-				const cleanup = await runTscAfter(args, { cwd: projectDir });
-
-				expect(cleanup.exitCode).toBe(0);
-
-				for (const fileName of emittedFiles) {
-					await expect(pathExists(join(projectDir, fileName))).resolves.toBe(
-						true,
-					);
-				}
-
-				await expect(
-					pathExists(join(projectDir, "dist/stale.js")),
-				).resolves.toBe(mode === "dry");
+			const projectDir = await createProject(task);
+			await writeJson(projectDir, "base.json", {
+				compilerOptions: { rootDir: "src" },
 			});
+			await writeJson(projectDir, "tsconfig.json", {
+				compilerOptions: { ...ISOLATED_COMPILER_OPTIONS, outDir: "dist" },
+				extends: "./base.json",
+				include: ["src"],
+			});
+			const emittedFiles = await listEmittedFiles(projectDir);
+
+			expect(emittedFiles.length).toBeGreaterThan(0);
+
+			await writeFile(join(projectDir, "dist/stale.js"), "stale");
+
+			const cleanup = await runTscAfter(args, { cwd: projectDir });
+
+			expect(cleanup.exitCode).toBe(0);
+
+			for (const fileName of emittedFiles) {
+				await expect(pathExists(join(projectDir, fileName))).resolves.toBe(
+					true,
+				);
+			}
+
+			await expect(pathExists(join(projectDir, "dist/stale.js"))).resolves.toBe(
+				mode === "dry",
+			);
 		},
 	);
 
@@ -622,40 +608,39 @@ describe("emitted output layouts", () => {
 	)(
 		"matches tsc output for $name ($mode)",
 		async ({ args, mode }, { expect, task }) => {
-			await withProject(task, async (projectDir) => {
-				await writeJson(projectDir, "config/base.json", {
-					compilerOptions: {
-						...ISOLATED_COMPILER_OPTIONS,
-						outDir: "../dist",
-						rootDir: "../src",
-					},
-					include: ["../src"],
-				});
-				await writeJson(projectDir, "nested/tsconfig.json", {
-					extends: "../config/base.json",
-				});
-				const emittedFiles = await listEmittedFiles(projectDir, [], "nested");
-
-				expect(emittedFiles.length).toBeGreaterThan(0);
-
-				await writeFile(join(projectDir, "dist/stale.js"), "stale");
-
-				const cleanup = await runTscAfter(["--project", "nested", ...args], {
-					cwd: projectDir,
-				});
-
-				expect(cleanup.exitCode).toBe(0);
-
-				for (const fileName of emittedFiles) {
-					await expect(pathExists(join(projectDir, fileName))).resolves.toBe(
-						true,
-					);
-				}
-
-				await expect(
-					pathExists(join(projectDir, "dist/stale.js")),
-				).resolves.toBe(mode === "dry");
+			const projectDir = await createProject(task);
+			await writeJson(projectDir, "config/base.json", {
+				compilerOptions: {
+					...ISOLATED_COMPILER_OPTIONS,
+					outDir: "../dist",
+					rootDir: "../src",
+				},
+				include: ["../src"],
 			});
+			await writeJson(projectDir, "nested/tsconfig.json", {
+				extends: "../config/base.json",
+			});
+			const emittedFiles = await listEmittedFiles(projectDir, [], "nested");
+
+			expect(emittedFiles.length).toBeGreaterThan(0);
+
+			await writeFile(join(projectDir, "dist/stale.js"), "stale");
+
+			const cleanup = await runTscAfter(["--project", "nested", ...args], {
+				cwd: projectDir,
+			});
+
+			expect(cleanup.exitCode).toBe(0);
+
+			for (const fileName of emittedFiles) {
+				await expect(pathExists(join(projectDir, fileName))).resolves.toBe(
+					true,
+				);
+			}
+
+			await expect(pathExists(join(projectDir, "dist/stale.js"))).resolves.toBe(
+				mode === "dry",
+			);
 		},
 	);
 });
