@@ -79,6 +79,7 @@ Before naming something new, check for an existing term in `pnpm typecheck --hel
 
 - Prefer targeted local tests; the full suite takes several minutes, so consider relying on CI unless the change warrants a full local run.
 - For development or testing workflow details, consult [`.github/DEVELOPMENT.md`](.github/DEVELOPMENT.md).
+- For a single Vitest test, follow the [targeted test command examples](.github/DEVELOPMENT.md#running-one-test).
 - For CI failure triage, follow [Diagnosing CI failures](.github/DEVELOPMENT.md#diagnosing-ci-failures).
 - Run `pnpm typecheck` when validating code changes; `pnpm build` uses tsdown and does not typecheck.
 - Tests use Vitest and live in `__tests__` next to the code: `*.unit.test.ts` for unit tests, `*.e2e.test.ts` for end-to-end tests.

@@ -122,6 +122,16 @@ Run both projects in one coverage run to combine unit and end-to-end subprocess 
 pnpm run test --run --coverage
 ```
 
+### Running one test
+
+Pass the test file and a distinctive `-t` name pattern directly after `--run`, without an extra `--` separator.
+Vitest treats `-t` as a regular expression against full test names, so check that the output reports exactly one test.
+
+```shell
+pnpm run test:e2e --run src/__tests__/watch.e2e.test.ts -t 'copies on startup and removes a stale output only after the confirmation delay'
+pnpm run test:unit --run src/common/__tests__/util.unit.test.ts -t 'parses -p as an alias for --project'
+```
+
 The E2E helper runs the TypeScript entrypoint under Vitest's Node runtime so Vitest can map child-process coverage to production source.
 When `TSC_AFTER_NODE_EXECUTABLE` selects another Node executable, the helper runs the built CLI instead; build first, and that subprocess does not contribute source coverage.
 The watch E2E tests use the selected CLI runtime; functional watch tests skip below Node.js 20.19.0, while the older-runtime refusal test still runs.
