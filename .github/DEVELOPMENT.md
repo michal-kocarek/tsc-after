@@ -28,7 +28,9 @@ Runtime compiler work is limited to parsing configuration and building a program
 - **Uniform error messages:** Write every error message as full sentences that end with a period, never `!`; `printError` adds the `error: ` prefix.
   Start refusals with `Refusing to <verb>`, then name the subject and the reason, e.g. `Refusing to copy 'src/x.json': it is inside outDir 'dist'.`
   Word invalid-argument errors like `tsc` (e.g. `Option '--noClean' cannot be specified without specifying option '--copy'.`), and pass TypeScript diagnostics through unchanged.
-  Quote paths and values in single quotes, show paths relative to the current working directory with `displayPath`, and build repeated messages with small helpers in the module that throws them.
+  Quote paths and values in single quotes, and build repeated messages with small helpers in the module that throws them.
+- **Safe output paths:** Use `displayPath` for paths printed to users; it makes paths relative to the current working directory where possible and escapes control characters and line separators to prevent terminal control sequences and misleading log lines.
+  `printError` also escapes control characters in entire error messages.
 - **Uniform summaries:** Start the summary message with `tsc-after:`, and take dry-run and real-run verbs ("Would copy" and "Copied") from the shared `verbs` table in `cycle.ts`.
   Watch mode prepends a local-time timestamp to status and cycle-summary lines; errors remain on stderr and verbose per-entry lines are not timestamped.
   Check new output text against existing wording before adding it, since example strings in plans or issues are illustrations rather than specifications.

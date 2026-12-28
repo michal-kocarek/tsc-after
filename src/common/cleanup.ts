@@ -8,6 +8,7 @@ import { assertUnreachable, isNodeErrorOf, UserError } from "./errors.ts";
 import {
 	classifyDirEntry,
 	displayPath,
+	findUnsafeDirectoryComponent,
 	isPathInside,
 	lstatIfExists,
 	normalizedAncestorDirPaths,
@@ -265,23 +266,16 @@ export function resolveCleanupRoots(
 			);
 		}
 
-		let componentPath = cwd;
-		for (const component of path.relative(cwd, root.path).split(path.sep)) {
-			componentPath = path.join(componentPath, component);
-			const stat = lstatIfExists(componentPath);
-			if (stat === undefined) {
-				break;
-			}
-			if (stat.isSymbolicLink()) {
-				throw new UserError(
-					`Refusing to clean ${root.name} through a symbolic link: ${root.relativePath}.`,
-				);
-			}
-			if (!stat.isDirectory()) {
-				throw new UserError(
-					notADirectoryError(root, displayPath(cwd, componentPath)),
-				);
-			}
+		const unsafeComponent = findUnsafeDirectoryComponent(cwd, root.path);
+		if (unsafeComponent?.reason === "symbolicLink") {
+			throw new UserError(
+				`Refusing to clean ${root.name} through a symbolic link: ${root.relativePath}.`,
+			);
+		}
+		if (unsafeComponent !== undefined) {
+			throw new UserError(
+				notADirectoryError(root, displayPath(cwd, unsafeComponent.path)),
+			);
 		}
 
 		for (const file of project.sourceFileNames) {

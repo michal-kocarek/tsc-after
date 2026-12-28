@@ -201,7 +201,10 @@ describe(watch, { concurrent: false }, () => {
 				if (firstWatcher === undefined) {
 					throw new Error("Expected Chokidar to start at least one watcher.");
 				}
-				firstWatcher.emit("error", new Error("synthetic watcher error"));
+				firstWatcher.emit(
+					"error",
+					new Error("synthetic watcher error: path\n\u001b[31m.txt"),
+				);
 
 				await vi.waitFor(
 					() => {
@@ -216,7 +219,9 @@ describe(watch, { concurrent: false }, () => {
 				);
 
 				expect(errorLog).toHaveBeenCalledWith(
-					expect.stringContaining("Watching failed: synthetic watcher error"),
+					expect.stringContaining(
+						"Watching failed: synthetic watcher error: path\\n\\u001b[31m.txt",
+					),
 				);
 
 				const changedSourcePath = join(projectDir, "public/after-error.txt");

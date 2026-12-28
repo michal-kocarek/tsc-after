@@ -158,6 +158,18 @@ describe(resolveCleanupRoots, () => {
 			`Refusing to clean outDir '${path.join("file", "dist")}': 'file' is not a directory.`,
 		);
 	});
+
+	it("refuses a non-directory cleanup root", ({ expect, onTestFinished }) => {
+		const projectDir = createTempDir(onTestFinished);
+		fs.writeFileSync(path.join(projectDir, "dist"), "not a directory");
+
+		expect(() =>
+			resolveCleanupRoots(
+				createProject(projectDir, { outDir: "dist" }),
+				projectDir,
+			),
+		).toThrow("Refusing to clean outDir 'dist': 'dist' is not a directory.");
+	});
 });
 
 describe(createCleanupPlan, () => {
