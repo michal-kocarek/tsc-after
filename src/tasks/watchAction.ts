@@ -18,7 +18,7 @@ import {
 	printError,
 	printStatus,
 } from "../common/util.ts";
-import { createWatchLifecycle, resolveWatchTargets } from "../common/watch.ts";
+import { resolveWatchTargets, WatchLifecycle } from "../common/watch.ts";
 import {
 	applyCycle,
 	type CyclePlan,
@@ -63,7 +63,7 @@ export async function watchAction(args: ParsedCliArgs): Promise<void> {
 			controller.notifyChange();
 		},
 	};
-	const watchLifecycle = createWatchLifecycle(handlers);
+	const watchLifecycle = new WatchLifecycle(handlers);
 
 	/** Lets a session whose first load failed recover when the config or a copy source appears. */
 	function getFallbackWatchTargets(): WatchTarget[] {

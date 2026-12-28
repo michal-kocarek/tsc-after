@@ -9,11 +9,7 @@ import { beforeEach, describe, it, vi } from "vitest";
 
 import type { WatchTarget } from "../watch.ts";
 
-import {
-	createWatches,
-	createWatchLifecycle,
-	replaceWatches,
-} from "../watch.ts";
+import { createWatches, replaceWatches, WatchLifecycle } from "../watch.ts";
 
 const mockedWatch = vi.hoisted(() => vi.fn<typeof chokidarWatch>());
 const watchers: TestWatcher[] = [];
@@ -40,7 +36,7 @@ function setUpWatchers(): void {
 	});
 }
 
-describe(createWatchLifecycle, { concurrent: false }, () => {
+describe(WatchLifecycle, { concurrent: false }, () => {
 	beforeEach(setUpWatchers);
 
 	it("uses fallback targets only when no watches exist", async ({
@@ -48,7 +44,7 @@ describe(createWatchLifecycle, { concurrent: false }, () => {
 		onTestFinished,
 	}) => {
 		const dir = createTempDir(onTestFinished);
-		const lifecycle = createWatchLifecycle({
+		const lifecycle = new WatchLifecycle({
 			onChange: () => undefined,
 			onError: () => undefined,
 		});
@@ -69,7 +65,7 @@ describe(createWatchLifecycle, { concurrent: false }, () => {
 	}) => {
 		const currentDir = createTempDir(onTestFinished);
 		const fallbackDir = createTempDir(onTestFinished);
-		const lifecycle = createWatchLifecycle({
+		const lifecycle = new WatchLifecycle({
 			onChange: () => undefined,
 			onError: () => undefined,
 		});
@@ -92,7 +88,7 @@ describe(createWatchLifecycle, { concurrent: false }, () => {
 		const currentDir = createTempDir(onTestFinished);
 		const fallbackDir = createTempDir(onTestFinished);
 		const onError = vi.fn<(error: unknown) => void>();
-		const lifecycle = createWatchLifecycle({
+		const lifecycle = new WatchLifecycle({
 			onChange: () => undefined,
 			onError,
 		});
@@ -124,7 +120,7 @@ describe(createWatchLifecycle, { concurrent: false }, () => {
 		const currentDir = createTempDir(onTestFinished);
 		const replacementDir = createTempDir(onTestFinished);
 		const fallbackDir = createTempDir(onTestFinished);
-		const lifecycle = createWatchLifecycle({
+		const lifecycle = new WatchLifecycle({
 			onChange: () => undefined,
 			onError: () => undefined,
 		});
