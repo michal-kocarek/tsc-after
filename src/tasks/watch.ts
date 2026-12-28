@@ -22,8 +22,8 @@ import {
 } from "../cycle.ts";
 import {
 	type AppliedCycle,
-	createWatchController,
 	type PreparedCycle,
+	WatchController,
 } from "../watch/controller.ts";
 import {
 	getOutputDirPaths,
@@ -168,7 +168,7 @@ export async function watch(args: ParsedCliArgs): Promise<void> {
 		};
 	}
 
-	const controller = createWatchController({
+	const controller = new WatchController({
 		close: () => closeResources(),
 		cycle: { prepare },
 		verbose,

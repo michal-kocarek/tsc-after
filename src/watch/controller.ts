@@ -8,6 +8,7 @@ import {
 	WATCH_MAX_FUTURE_SKEW_MS,
 } from "../common/constants.ts";
 import { isNodeErrorOf, UserError } from "../common/errors.ts";
+import { formatCount, formatSeconds } from "../common/format.ts";
 import { print, printError, printStatus } from "../common/util.ts";
 
 const RECOVERABLE_ERROR_CODES = ["ENOENT", "ENOTEMPTY", "EBUSY"] as const;
@@ -29,15 +30,6 @@ export interface AppliedCycle {
 	retryAt: number | undefined;
 }
 
-export interface WatchController {
-	/** Settles when the session stops; rejects when an unexpected error stops it. */
-	readonly done: Promise<void>;
-	/** Records a change; never filters events. */
-	notifyChange(): void;
-	start(): void;
-	stop(): Promise<void>;
-}
-
 export interface WatchControllerOptions {
 	/** Releases watches and the compiler. */
 	close: () => Promise<void>;
@@ -50,141 +42,246 @@ interface WatchCycle {
 	prepare(cycleStartedAt: number): Promise<PreparedCycle>;
 }
 
-export function createWatchController({
-	close,
-	cycle,
-	verbose,
-}: WatchControllerOptions): WatchController {
-	let resolveDone: () => void = () => undefined;
-	let rejectDone: (error: unknown) => void = () => undefined;
-	const done = new Promise<void>((resolve, reject) => {
-		resolveDone = resolve;
-		rejectDone = reject;
-	});
-	// A rejection is delivered through `done`; don't also report it as unhandled.
-	done.catch(() => undefined);
+export class WatchController {
+	/** Settles when the session stops; rejects when an unexpected error stops it. */
+	readonly done: Promise<void>;
 
-	let changeCounter = 0;
-	let eventsPending = false;
-	let firstEventAt = 0;
-	let lastEventAt = 0;
-	let followUpAt: number | undefined;
-	let throttleUntil = 0;
-	let timer: NodeJS.Timeout | undefined;
-	let running = false;
-	let stopping: Promise<void> | undefined;
+	private readonly close: WatchControllerOptions["close"];
+	private readonly cycle: WatchControllerOptions["cycle"];
+	private readonly verbose: boolean;
 
-	let discardedPlans = 0;
-	let changingCycles = 0;
-	let followUps = 0;
-	let hasFailed = false;
-	let isReady = false;
-	let warnedUnsettled = false;
-	let warnedLoop = false;
-	let reportedPending = false;
-	let reportedFutureRetry = false;
+	private stopping: Promise<void> | undefined;
+	private rejectDone: (error: unknown) => void = () => undefined;
+	private resolveDone: () => void = () => undefined;
 
-	const isStopped = () => stopping !== undefined;
+	/** Invalidates a plan when a watch event arrives during preparation. */
+	private changeCounter = 0;
+	private eventsPending = false;
+	private firstEventAt = 0;
+	private lastEventAt = 0;
 
-	function arm(): void {
-		clearTimeout(timer);
-		timer = undefined;
-		if (isStopped() || running) {
+	/** Consecutive cycles that changed files, used to limit rapid cycles. */
+	private changingCycles = 0;
+	private discardedPlans = 0;
+	/** Consecutive no-change cycles started by hold-back retries. */
+	private followUps = 0;
+
+	/** Earliest retry time for a recoverable error or held-back removal. */
+	private followUpAt: number | undefined;
+	private throttleUntil = 0;
+	private timer: NodeJS.Timeout | undefined;
+
+	private hasFailed = false;
+	private isReady = false;
+	private running = false;
+
+	private reportedFutureRetry = false;
+	private reportedPending = false;
+	private warnedLoop = false;
+	private warnedUnsettled = false;
+
+	constructor({ close, cycle, verbose }: WatchControllerOptions) {
+		this.close = close;
+		this.cycle = cycle;
+		this.verbose = verbose;
+		this.done = new Promise<void>((resolve, reject) => {
+			this.resolveDone = resolve;
+			this.rejectDone = reject;
+		});
+		// A rejection is delivered through `done`; don't also report it as unhandled.
+		this.done.catch(() => undefined);
+	}
+
+	/** Records a change; never filters events. */
+	notifyChange = (): void => {
+		this.changeCounter++;
+		this.noteEvent();
+		this.arm();
+	};
+
+	start = (): void => {
+		this.noteEvent();
+		this.arm();
+	};
+
+	stop = (): Promise<void> => {
+		this.stopping ??= (async () => {
+			clearTimeout(this.timer);
+			this.timer = undefined;
+			try {
+				// Preserve the callback's original unbound invocation semantics.
+				const close = this.close;
+				await close();
+				this.resolveDone();
+			} catch (error) {
+				this.rejectDone(error);
+				throw error;
+			}
+		})();
+		return this.stopping;
+	};
+
+	private arm(): void {
+		clearTimeout(this.timer);
+		this.timer = undefined;
+		if (this.isStopped() || this.running) {
 			return;
 		}
 
 		let dueAt: number | undefined;
-		if (eventsPending) {
+		if (this.eventsPending) {
 			dueAt = Math.min(
-				lastEventAt + WATCH_DEBOUNCE_MS,
-				firstEventAt + WATCH_MAX_DELAY_MS,
+				this.lastEventAt + WATCH_DEBOUNCE_MS,
+				this.firstEventAt + WATCH_MAX_DELAY_MS,
 			);
 		}
-		if (followUpAt !== undefined) {
-			dueAt = Math.min(dueAt ?? followUpAt, followUpAt);
+		if (this.followUpAt !== undefined) {
+			dueAt = Math.min(dueAt ?? this.followUpAt, this.followUpAt);
 		}
 		if (dueAt === undefined) {
 			return;
 		}
 
-		timer = setTimeout(
+		this.timer = setTimeout(
 			() => {
-				runCycle().catch((error: unknown) => {
-					rejectDone(error);
+				this.runCycle().catch((error: unknown) => {
+					this.rejectDone(error);
 				});
 			},
-			Math.max(0, Math.max(dueAt, throttleUntil) - Date.now()),
+			Math.max(0, Math.max(dueAt, this.throttleUntil) - Date.now()),
 		);
 	}
 
-	function noteEvent(): void {
-		const now = Date.now();
-		if (!eventsPending) {
-			eventsPending = true;
-			firstEventAt = now;
-		}
-		lastEventAt = now;
+	private endFailedCycle(error: Error): void {
+		this.hasFailed = true;
+		printError(error.message);
+		this.followUpAt = Date.now() + WATCH_MAX_DELAY_MS;
 	}
 
-	async function runCycle(): Promise<void> {
-		running = true;
+	private async fail(error: unknown): Promise<void> {
+		this.rejectDone(error);
+		await this.stop();
+	}
+
+	private finishAppliedCycle(
+		applied: AppliedCycle,
+		startedByFollowUp: boolean,
+	): void {
+		if (this.hasFailed) {
+			process.exitCode = 0;
+		}
+		if (!this.isReady || this.hasFailed) {
+			printStatus(`${binName}: Watching for file changes.`);
+		}
+		this.isReady = true;
+		this.hasFailed = false;
+
+		if (applied.changedFiles) {
+			this.changingCycles++;
+			if (
+				this.changingCycles === WATCH_MAX_CHANGING_CYCLES &&
+				!this.warnedLoop
+			) {
+				this.warnedLoop = true;
+				printStatus(
+					`${binName}: Files keep changing from cycle to cycle; running at most every ${formatSeconds(WATCH_MAX_DELAY_MS)}.`,
+				);
+			}
+		} else {
+			this.changingCycles = 0;
+			this.warnedLoop = false;
+		}
+
+		this.followUps =
+			startedByFollowUp && !applied.changedFiles ? this.followUps + 1 : 0;
+		if (applied.heldBackPaths.length === 0) {
+			this.reportedPending = false;
+			this.reportedFutureRetry = false;
+			this.followUps = 0;
+			return;
+		}
+		this.scheduleFollowUp(applied);
+	}
+
+	private isStopped(): boolean {
+		return this.stopping !== undefined;
+	}
+
+	private noteEvent(): void {
+		const now = Date.now();
+		if (!this.eventsPending) {
+			this.eventsPending = true;
+			this.firstEventAt = now;
+		}
+		this.lastEventAt = now;
+	}
+
+	private async runCycle(): Promise<void> {
+		this.running = true;
 		const cycleStartedAt = Date.now();
-		const startedByFollowUp = !eventsPending;
-		const counterAtStart = changeCounter;
-		eventsPending = false;
-		followUpAt = undefined;
+		const startedByFollowUp = !this.eventsPending;
+		const counterAtStart = this.changeCounter;
+		this.eventsPending = false;
+		this.followUpAt = undefined;
 
 		try {
-			await runCycleBody(cycleStartedAt, counterAtStart, startedByFollowUp);
+			await this.runCycleBody(
+				cycleStartedAt,
+				counterAtStart,
+				startedByFollowUp,
+			);
 		} catch (error) {
-			if (!isStopped()) {
-				await fail(error);
+			if (!this.isStopped()) {
+				await this.fail(error);
 			}
 		} finally {
-			throttleUntil =
-				discardedPlans >= WATCH_MAX_DISCARDED_PLANS ||
-				changingCycles >= WATCH_MAX_CHANGING_CYCLES
+			this.throttleUntil =
+				this.discardedPlans >= WATCH_MAX_DISCARDED_PLANS ||
+				this.changingCycles >= WATCH_MAX_CHANGING_CYCLES
 					? cycleStartedAt + WATCH_MAX_DELAY_MS
 					: 0;
-			running = false;
-			arm();
+			this.running = false;
+			this.arm();
 		}
 	}
 
-	async function runCycleBody(
+	private async runCycleBody(
 		cycleStartedAt: number,
 		counterAtStart: number,
 		startedByFollowUp: boolean,
 	): Promise<void> {
 		let prepared: PreparedCycle;
 		try {
-			prepared = await cycle.prepare(cycleStartedAt);
+			prepared = await this.cycle.prepare(cycleStartedAt);
 			await new Promise<void>((resolve) => {
 				setImmediate(resolve);
 			});
 		} catch (error) {
-			if (isStopped() || !isRecoverableError(error)) {
+			if (this.isStopped() || !isRecoverableError(error)) {
 				throw error;
 			}
-			endFailedCycle(error);
+			this.endFailedCycle(error);
 			return;
 		}
 
-		if (isStopped()) {
+		if (this.isStopped()) {
 			return;
 		}
-		if (changeCounter !== counterAtStart) {
-			discardedPlans++;
-			if (discardedPlans === WATCH_MAX_DISCARDED_PLANS && !warnedUnsettled) {
-				warnedUnsettled = true;
+		if (this.changeCounter !== counterAtStart) {
+			this.discardedPlans++;
+			if (
+				this.discardedPlans === WATCH_MAX_DISCARDED_PLANS &&
+				!this.warnedUnsettled
+			) {
+				this.warnedUnsettled = true;
 				printStatus(
 					`${binName}: Files keep changing while planning; retrying at most every ${formatSeconds(WATCH_MAX_DELAY_MS)}.`,
 				);
 			}
 			return;
 		}
-		discardedPlans = 0;
-		warnedUnsettled = false;
+		this.discardedPlans = 0;
+		this.warnedUnsettled = false;
 
 		let applied: AppliedCycle;
 		try {
@@ -193,64 +290,22 @@ export function createWatchController({
 			if (!isRecoverableError(error)) {
 				throw error;
 			}
-			endFailedCycle(error);
+			this.endFailedCycle(error);
 			return;
 		}
 
 		applied.report();
-		finishAppliedCycle(applied, startedByFollowUp);
+		this.finishAppliedCycle(applied, startedByFollowUp);
 	}
 
-	function endFailedCycle(error: Error): void {
-		hasFailed = true;
-		printError(error.message);
-		followUpAt = Date.now() + WATCH_MAX_DELAY_MS;
-	}
-
-	function finishAppliedCycle(
-		applied: AppliedCycle,
-		startedByFollowUp: boolean,
-	): void {
-		if (hasFailed) {
-			process.exitCode = 0;
-		}
-		if (!isReady || hasFailed) {
-			printStatus(`${binName}: Watching for file changes.`);
-		}
-		isReady = true;
-		hasFailed = false;
-
-		if (applied.changedFiles) {
-			changingCycles++;
-			if (changingCycles === WATCH_MAX_CHANGING_CYCLES && !warnedLoop) {
-				warnedLoop = true;
+	private scheduleFollowUp({ heldBackPaths, retryAt }: AppliedCycle): void {
+		if (this.followUps >= WATCH_MAX_FOLLOW_UPS) {
+			if (!this.reportedPending) {
+				this.reportedPending = true;
 				printStatus(
-					`${binName}: Files keep changing from cycle to cycle; running at most every ${formatSeconds(WATCH_MAX_DELAY_MS)}.`,
+					`${binName}: ${formatCount(heldBackPaths.length, { plural: "entries", singular: "entry" })} still pending removal; waiting for file changes.`,
 				);
-			}
-		} else {
-			changingCycles = 0;
-			warnedLoop = false;
-		}
-
-		followUps = startedByFollowUp && !applied.changedFiles ? followUps + 1 : 0;
-		if (applied.heldBackPaths.length === 0) {
-			reportedPending = false;
-			reportedFutureRetry = false;
-			followUps = 0;
-			return;
-		}
-		scheduleFollowUp(applied);
-	}
-
-	function scheduleFollowUp({ heldBackPaths, retryAt }: AppliedCycle): void {
-		if (followUps >= WATCH_MAX_FOLLOW_UPS) {
-			if (!reportedPending) {
-				reportedPending = true;
-				printStatus(
-					`${binName}: ${formatCount(heldBackPaths.length)} still pending removal; waiting for file changes.`,
-				);
-				if (verbose) {
+				if (this.verbose) {
 					for (const heldBackPath of heldBackPaths) {
 						print(`Pending: ${heldBackPath}`);
 					}
@@ -262,59 +317,16 @@ export function createWatchController({
 			return;
 		}
 		if (retryAt - Date.now() > WATCH_MAX_FUTURE_SKEW_MS) {
-			if (!reportedFutureRetry) {
-				reportedFutureRetry = true;
+			if (!this.reportedFutureRetry) {
+				this.reportedFutureRetry = true;
 				printStatus(
 					`${binName}: Not retrying kept entries because their timestamps are far in the future.`,
 				);
 			}
 			return;
 		}
-		followUpAt = retryAt;
+		this.followUpAt = retryAt;
 	}
-
-	async function fail(error: unknown): Promise<void> {
-		rejectDone(error);
-		await stop();
-	}
-
-	function stop(): Promise<void> {
-		stopping ??= (async () => {
-			clearTimeout(timer);
-			timer = undefined;
-			try {
-				await close();
-				resolveDone();
-			} catch (error) {
-				rejectDone(error);
-				throw error;
-			}
-		})();
-		return stopping;
-	}
-
-	return {
-		done,
-		notifyChange() {
-			changeCounter++;
-			noteEvent();
-			arm();
-		},
-		start() {
-			noteEvent();
-			arm();
-		},
-		stop,
-	};
-}
-
-function formatCount(count: number): string {
-	return `${count.toFixed()} ${count === 1 ? "entry" : "entries"}`;
-}
-
-function formatSeconds(milliseconds: number): string {
-	const seconds = milliseconds / 1000;
-	return `${seconds.toString()} ${seconds === 1 ? "second" : "seconds"}`;
 }
 
 function isRecoverableError(error: unknown): error is Error {

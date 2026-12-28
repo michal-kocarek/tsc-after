@@ -155,6 +155,7 @@ export default defineConfig(
 			"object-shorthand": "error",
 			"one-var": ["error", "never"],
 			"operator-assignment": "error",
+			"perfectionist/sort-classes": ["error", { partitionByNewLine: true }],
 		},
 		settings: {
 			"import-x/resolver-next": [createTypeScriptImportResolver()],

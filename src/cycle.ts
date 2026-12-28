@@ -11,6 +11,7 @@ import {
 import { binName } from "./common/constants.ts";
 import { applyCopy, type CopyPlan, planCopy } from "./common/copy.ts";
 import { assertUnreachable } from "./common/errors.ts";
+import { formatCount } from "./common/format.ts";
 import { displayPath } from "./common/paths.ts";
 import { type ParsedCliArgs, print, styleText } from "./common/util.ts";
 
@@ -95,10 +96,6 @@ export function reportCycle(
 		noClean,
 		printSummary,
 	});
-}
-
-function formatCount(count: number, singular: string, plural: string): string {
-	return `${count.toFixed()} ${count === 1 ? singular : plural}`;
 }
 
 function getNothingToDoLabel(
@@ -205,18 +202,23 @@ function reportSummaries(
 		const dirCount = verdicts.filter(({ type }) => type === "removeDir").length;
 		const removeParts: string[] = [];
 		if (fileCount > 0) {
-			removeParts.push(formatCount(fileCount, "file", "files"));
+			removeParts.push(
+				formatCount(fileCount, { plural: "files", singular: "file" }),
+			);
 		}
 		if (dirCount > 0) {
 			removeParts.push(
-				formatCount(dirCount, "empty directory", "empty directories"),
+				formatCount(dirCount, {
+					plural: "empty directories",
+					singular: "empty directory",
+				}),
 			);
 		}
 
 		const actionParts: string[] = [];
 		if (copyCount > 0) {
 			actionParts.push(
-				`${actionVerbs.copy} ${formatCount(copyCount, "file", "files")}`,
+				`${actionVerbs.copy} ${formatCount(copyCount, { plural: "files", singular: "file" })}`,
 			);
 		}
 		if (!noClean && removeParts.length > 0) {

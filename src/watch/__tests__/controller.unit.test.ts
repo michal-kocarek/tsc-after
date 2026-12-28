@@ -7,11 +7,7 @@ import {
 	vi,
 } from "vitest";
 
-import type {
-	AppliedCycle,
-	PreparedCycle,
-	WatchController,
-} from "../controller.ts";
+import type { AppliedCycle, PreparedCycle } from "../controller.ts";
 
 import {
 	WATCH_DEBOUNCE_MS,
@@ -22,7 +18,7 @@ import {
 	WATCH_MAX_FUTURE_SKEW_MS,
 } from "../../common/constants.ts";
 import { UserError } from "../../common/errors.ts";
-import { createWatchController } from "../controller.ts";
+import { WatchController } from "../controller.ts";
 
 const READY_LINE = "Watching for file changes.";
 const LONG_WAIT_MS = 120_000;
@@ -33,7 +29,7 @@ let originalExitCode: typeof process.exitCode;
 let log: MockInstance<typeof console.log>;
 let error: MockInstance<typeof console.error>;
 
-describe(createWatchController, { concurrent: false }, () => {
+describe(WatchController, { concurrent: false }, () => {
 	beforeEach(() => {
 		originalExitCode = process.exitCode;
 		process.exitCode = undefined;
@@ -62,6 +58,20 @@ describe(createWatchController, { concurrent: false }, () => {
 		expect(prepare).toHaveBeenCalledTimes(1);
 
 		await controller.stop();
+	});
+
+	it("keeps public operations bound when detached", async ({ expect }) => {
+		const { close, controller, prepare } = createHarness();
+		const { done, notifyChange, start, stop } = controller;
+
+		start();
+		notifyChange();
+		await advance(WATCH_DEBOUNCE_MS);
+		await stop();
+
+		expect(prepare).toHaveBeenCalledTimes(1);
+		expect(close).toHaveBeenCalledTimes(1);
+		await expect(done).resolves.toBeUndefined();
 	});
 
 	it("runs one cycle for a burst of events", async ({ expect }) => {
@@ -700,7 +710,7 @@ function createHarness({
 						},
 					})),
 	);
-	const controller = createWatchController({
+	const controller: WatchController = new WatchController({
 		close,
 		cycle: { prepare },
 		verbose,
