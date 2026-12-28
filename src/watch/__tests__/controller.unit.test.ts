@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import {
 	afterEach,
 	beforeEach,
@@ -7,9 +10,11 @@ import {
 	vi,
 } from "vitest";
 
+import type { Project } from "../../common/project.ts";
 import type { AppliedCycle, PreparedCycle } from "../controller.ts";
 
 import {
+	WATCH_CONFIRM_DELAY_MS,
 	WATCH_DEBOUNCE_MS,
 	WATCH_MAX_CHANGING_CYCLES,
 	WATCH_MAX_DELAY_MS,
@@ -18,9 +23,12 @@ import {
 	WATCH_MAX_FUTURE_SKEW_MS,
 } from "../../common/constants.ts";
 import { UserError } from "../../common/errors.ts";
+import { applyCycle, planCycle } from "../../cycle.ts";
 import { WatchController } from "../controller.ts";
+import { WatchRemovalSafety } from "../removalSafety.ts";
 
 const READY_LINE = "Watching for file changes.";
+const OLD_TIME_S = 1_000_000_000;
 const LONG_WAIT_MS = 120_000;
 const FLUSH_ROUNDS = 3;
 const STEP_MS = 100;
@@ -175,6 +183,118 @@ describe(WatchController, { concurrent: false }, () => {
 		expect(log).not.toHaveBeenCalled();
 
 		await controller.stop();
+	});
+
+	it("does not change removal safety for an invalidated cycle", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = fs.mkdtempSync(
+			path.join(os.tmpdir(), "tsc-after-watch-controller-"),
+		);
+		onTestFinished(() => {
+			fs.rmSync(projectDir, { force: true, recursive: true });
+		});
+
+		const firstRemovalPath = createOldOutputFile(projectDir, "first.js");
+		const project: Project = {
+			configFilePath: path.join(projectDir, "tsconfig.json"),
+			declarationDir: undefined,
+			extendedConfigFilePaths: [],
+			outDir: path.join(projectDir, "dist"),
+			outputPaths: new Set(),
+			rootDir: path.join(projectDir, "src"),
+			sourceFileNames: [],
+			useCaseSensitiveFileNames: true,
+		};
+		const removalSafety = new WatchRemovalSafety();
+		const gate = createGate();
+		let prepareCount = 0;
+		let secondRemovalPath = "";
+		const controller = new WatchController({
+			close: () => Promise.resolve(),
+			cycle: {
+				prepare: async (cycleStartedAt) => {
+					prepareCount++;
+					if (prepareCount === 2) {
+						project.outputPaths = new Set([firstRemovalPath]);
+						secondRemovalPath = createOldOutputFile(projectDir, "second.js");
+					} else if (prepareCount === 3) {
+						project.outputPaths = new Set();
+					}
+					const plan = planCycle({ copyEntries: [] }, project, projectDir);
+					if (prepareCount === 2) {
+						await gate.promise;
+					}
+
+					return {
+						apply: () => {
+							const result = applyCycle(plan, {
+								dry: false,
+								noClean: false,
+								watch: removalSafety.getCleanupOptions(project, cycleStartedAt),
+							});
+							const verdicts = result.cleanupResults.flatMap(
+								({ verdicts: rootVerdicts }) => rootVerdicts,
+							);
+							const heldBack = verdicts.filter(
+								(verdict) => verdict.type === "heldBack",
+							);
+
+							return {
+								changedFiles: verdicts.some(
+									({ type }) => type === "removeDir" || type === "removeFile",
+								),
+								heldBackPaths: heldBack.map(({ path: filePath }) => filePath),
+								report: () => undefined,
+								retryAt: heldBack.reduce<number | undefined>(
+									(earliest, { retryAt }) =>
+										earliest === undefined
+											? retryAt
+											: Math.min(earliest, retryAt),
+									undefined,
+								),
+							};
+						},
+					};
+				},
+			},
+			verbose: false,
+		});
+
+		controller.start();
+		try {
+			await advance(WATCH_DEBOUNCE_MS);
+
+			expect(fs.existsSync(firstRemovalPath)).toBe(true);
+
+			await advance(WATCH_CONFIRM_DELAY_MS);
+
+			expect(prepareCount).toBe(2);
+
+			controller.notifyChange();
+			gate.open();
+			await advance(0);
+
+			expect(fs.existsSync(firstRemovalPath)).toBe(true);
+			expect(fs.existsSync(secondRemovalPath)).toBe(true);
+
+			await advance(WATCH_DEBOUNCE_MS);
+
+			expect(fs.existsSync(firstRemovalPath)).toBe(false);
+			expect(fs.existsSync(secondRemovalPath)).toBe(true);
+
+			await advance(WATCH_CONFIRM_DELAY_MS - 1);
+
+			expect(fs.existsSync(secondRemovalPath)).toBe(true);
+
+			await advance(1);
+
+			expect(fs.existsSync(secondRemovalPath)).toBe(false);
+		} finally {
+			gate.open();
+			await controller.stop();
+		}
 	});
 
 	it("reports once and throttles after repeated discarded plans", async ({
@@ -717,6 +837,14 @@ function createHarness({
 	});
 
 	return { apply, close, controller, prepare };
+}
+
+function createOldOutputFile(projectDir: string, fileName: string): string {
+	const filePath = path.join(projectDir, "dist", fileName);
+	fs.mkdirSync(path.dirname(filePath), { recursive: true });
+	fs.writeFileSync(filePath, "stale");
+	fs.utimesSync(filePath, OLD_TIME_S, OLD_TIME_S);
+	return filePath;
 }
 
 function lines(spy: { mock: { calls: unknown[][] } }): string[] {
