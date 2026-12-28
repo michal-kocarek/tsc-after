@@ -7,6 +7,7 @@ import {
 	parseArgs,
 	printError,
 	printStatus,
+	styleText,
 } from "../util.ts";
 
 const originalProcess = process;
@@ -142,30 +143,74 @@ describe(assertWatchSupported, () => {
 describe(formatStatusLine, () => {
 	const afternoon = new Date(2026, 0, 2, 19, 39, 23);
 	const morning = new Date(2026, 0, 2, 7, 5, 9);
+	const afternoonTime = afternoon.toLocaleTimeString();
 
-	it("separates the time with a dash when not a TTY", ({ expect }) => {
+	it("uses the runtime's locale when formatting piped output", ({ expect }) => {
 		expect(
-			formatStatusLine("Watching.", { date: afternoon, isTTY: false }),
-		).toBe("07:39:23 PM - Watching.");
+			formatStatusLine("Watching.", {
+				date: afternoon,
+				forceColor: false,
+				isTTY: false,
+				noColor: false,
+			}),
+		).toBe(`${afternoonTime} - Watching.`);
 	});
 
-	it("zero-pads the time", ({ expect }) => {
-		expect(formatStatusLine("Done.", { date: morning, isTTY: false })).toBe(
-			"07:05:09 AM - Done.",
-		);
+	it("brackets and grays the time on a TTY", ({ expect }) => {
+		expect(
+			formatStatusLine("Watching.", {
+				date: afternoon,
+				forceColor: false,
+				isTTY: true,
+				noColor: false,
+			}),
+		).toBe(`[${styleText("gray", afternoonTime)}] Watching.`);
 	});
 
-	it("brackets the time on a TTY and leaves the message unstyled", ({
+	it("uses pretty formatting when color is forced for piped output", ({
 		expect,
 	}) => {
-		const line = formatStatusLine("Watching.", {
-			date: afternoon,
-			isTTY: true,
-		});
+		expect(
+			formatStatusLine("Watching.", {
+				date: afternoon,
+				forceColor: true,
+				isTTY: false,
+				noColor: false,
+			}),
+		).toBe(`[${styleText("gray", afternoonTime)}] Watching.`);
+	});
 
-		expect(stripVTControlCharacters(line)).toBe("[07:39:23 PM] Watching.");
-		expect(line.endsWith("] Watching.")).toBe(true);
-		expect(line.startsWith("[")).toBe(true);
+	it("does not enable pretty formatting when color flags are false", ({
+		expect,
+	}) => {
+		expect(
+			formatStatusLine("Done.", {
+				date: morning,
+				forceColor: false,
+				isTTY: false,
+				noColor: false,
+			}),
+		).toBe(`${morning.toLocaleTimeString()} - Done.`);
+
+		expect(
+			formatStatusLine("Done.", {
+				date: morning,
+				forceColor: false,
+				isTTY: true,
+				noColor: false,
+			}),
+		).toBe(`[${styleText("gray", morning.toLocaleTimeString())}] Done.`);
+	});
+
+	it("lets NO_COLOR take precedence over FORCE_COLOR and TTY", ({ expect }) => {
+		expect(
+			formatStatusLine("Watching.", {
+				date: afternoon,
+				forceColor: true,
+				isTTY: true,
+				noColor: true,
+			}),
+		).toBe(`${afternoonTime} - Watching.`);
 	});
 });
 
@@ -177,7 +222,7 @@ describe(printStatus, () => {
 
 		expect(log).toHaveBeenCalledTimes(1);
 		expect(stripVTControlCharacters(String(log.mock.calls[0]?.[0]))).toMatch(
-			/^(?:\[\d{2}:\d{2}:\d{2} [AP]M\]|\d{2}:\d{2}:\d{2} [AP]M -) Watching\.$/v,
+			/^(?:\[[^\n\r\]]+\]|[^\n\r]+ -) Watching\.$/v,
 		);
 	});
 });

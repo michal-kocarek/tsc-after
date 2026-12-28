@@ -28,9 +28,30 @@ const tscPath = join(
 const tscAfterSourcePath = resolve(repositoryRoot, "src/cli.ts");
 const tscAfterBundlePath = resolve(repositoryRoot, "bin/tsc-after.js");
 const WAIT_FOR_LINE_TIMEOUT_MS = 15_000;
-// `[hh:mm:ss AM] ` on a terminal, `hh:mm:ss AM - ` otherwise; `\s` covers the narrow no-break space newer ICU emits.
-const STATUS_TIMESTAMP =
-	/^(?:\[\d{1,2}:\d{2}:\d{2}\s[AP]M\] |\d{1,2}:\d{2}:\d{2}\s[AP]M - )/v;
+const STATUS_TIME_FORMATTER = new Intl.DateTimeFormat(undefined, {
+	hour: "numeric",
+	minute: "numeric",
+	second: "numeric",
+});
+const STATUS_TIME_PATTERN = [
+	...new Set(
+		Array.from({ length: 24 }, (_, hour) =>
+			STATUS_TIME_FORMATTER.formatToParts(new Date(2026, 0, 2, hour, 6, 9))
+				.map((part) =>
+					part.type === "hour" ||
+					part.type === "minute" ||
+					part.type === "second"
+						? "\\p{N}{1,2}"
+						: escapeRegExp(part.value),
+				)
+				.join(""),
+		),
+	),
+].join("|");
+const STATUS_TIMESTAMP = new RegExp(
+	`^(?:\\[(?:${STATUS_TIME_PATTERN})\\] |(?:${STATUS_TIME_PATTERN}) - )`,
+	"v",
+);
 const TS_EMITTED_FILE_PREFIX = "TSFILE:";
 const STACK_TRACE_MARKER = "    at ";
 
@@ -42,6 +63,8 @@ export interface TscAfterProcess {
 	}>;
 	/** Normalized stdout and stderr lines in arrival order. */
 	readonly lines: readonly string[];
+	/** Raw stdout and stderr lines in arrival order, including color codes. */
+	readonly rawLines: readonly string[];
 	/** Resolves with the first line at or after `fromIndex` that matches; rejects on timeout. */
 	waitForLine(
 		matcher: LineMatcher,
@@ -135,6 +158,7 @@ export function startTscAfter(
 		reject: false,
 	});
 	const lines: string[] = [];
+	const rawLines: string[] = [];
 	const listeners = new Set<() => void>();
 	let exited = false;
 
@@ -145,6 +169,7 @@ export function startTscAfter(
 			const parts = (partial + chunk).split(/\r?\n/v);
 			partial = parts.pop() ?? "";
 			for (const part of parts) {
+				rawLines.push(part);
 				lines.push(normalizeLine(part));
 			}
 			for (const listener of listeners) {
@@ -176,6 +201,9 @@ export function startTscAfter(
 		},
 		get lines() {
 			return lines;
+		},
+		get rawLines() {
+			return rawLines;
 		},
 		waitForLine(
 			matcher,
@@ -221,6 +249,13 @@ export function withCleanModes<T extends object>(
 	return rows.flatMap((row) =>
 		CLEAN_MODES.map((cleanMode) => ({ ...row, ...cleanMode })),
 	);
+}
+
+function escapeRegExp(text: string): string {
+	return Array.from(text, (character) => {
+		const codePoint = character.codePointAt(0);
+		return codePoint === undefined ? "" : `\\u{${codePoint.toString(16)}}`;
+	}).join("");
 }
 
 function getNodeExecutable() {

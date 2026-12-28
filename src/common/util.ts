@@ -16,11 +16,19 @@ export const styleText: typeof util.styleText =
 	// eslint-disable-next-line n/no-unsupported-features/node-builtins -- Feature-detected right here.
 	"styleText" in util ? util.styleText : (_format, text) => text;
 
+/**
+ * Print given messages to stdout (joined by spaces).
+ */
 export function print(...messages: string[]) {
 	// eslint-disable-next-line no-console -- This helper is the CLI's output boundary.
 	console.log(messages.join(" "));
 }
 
+/**
+ * Print given messages to stderr (joined by spaces).
+ *
+ * If status code is still zero, it's set to one.
+ */
 export function printError(...messages: string[]): void {
 	// eslint-disable-next-line no-console -- This helper is the CLI's error output boundary.
 	console.error(
@@ -45,24 +53,45 @@ export function assertWatchSupported(nodeVersion: string): void {
 
 export function formatStatusLine(
 	message: string,
-	{ date, isTTY }: { date: Date; isTTY: boolean },
+	{
+		date,
+		forceColor,
+		isTTY,
+		noColor,
+	}: {
+		date: Date;
+		forceColor: boolean;
+		isTTY: boolean;
+		noColor: boolean;
+	},
 ): string {
-	const time = date.toLocaleTimeString("en-US", {
-		hour: "2-digit",
-		minute: "2-digit",
-		second: "2-digit",
-	});
+	const time = date.toLocaleTimeString();
 
-	return isTTY
+	// TypeScript's default pretty mode: nonempty NO_COLOR disables it; nonempty FORCE_COLOR enables it; otherwise use TTY.
+	const pretty = !noColor && (forceColor || isTTY);
+
+	// Mimic behavior and format of `tsc --watch`
+	return pretty
 		? `[${styleText("gray", time)}] ${message}`
 		: `${time} - ${message}`;
 }
 
+/**
+ * Prints a watch status using TypeScript's timestamp and separator format.
+ *
+ * - If we detect we're in pretty mode, format looks like `[<time>] <message>`.
+ * - Otherwise, format looks like `<time> - <message>`.
+ * @see formatStatusLine
+ */
 export function printStatus(message: string): void {
 	print(
 		formatStatusLine(message, {
 			date: new Date(),
+			// eslint-disable-next-line n/no-process-env -- Entrypoint to read env variable
+			forceColor: (process.env["FORCE_COLOR"] ?? "") !== "",
 			isTTY: process.stdout.isTTY,
+			// eslint-disable-next-line n/no-process-env -- Entrypoint to read env variable
+			noColor: (process.env["NO_COLOR"] ?? "") !== "",
 		}),
 	);
 }
