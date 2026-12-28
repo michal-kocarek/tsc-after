@@ -119,10 +119,10 @@ pnpm run test --run --coverage
 
 The E2E helper runs the TypeScript entrypoint under Vitest's Node runtime so Vitest can map child-process coverage to production source.
 When `TSC_AFTER_NODE_EXECUTABLE` selects another Node executable, the helper runs the built CLI instead; build first, and that subprocess does not contribute source coverage.
-See [`watch.e2e.test.ts`](../src/__tests__/watch.e2e.test.ts) and the [CI matrix](./workflows/ci.yaml) for watch E2E runtime selection.
+The watch E2E tests use the selected CLI runtime; functional watch tests skip below Node.js 20.19.0, while the older-runtime refusal test still runs.
+See [`watch.e2e.test.ts`](../src/__tests__/watch.e2e.test.ts) and the [CI matrix](./workflows/ci.yaml) for the runtime coverage.
 
-For compatibility testing with another Node executable, set `TSC_AFTER_NODE_EXECUTABLE` and `TSC_AFTER_EXPECTED_NODE_VERSION`.
-Both default to the Node version running Vitest:
+For compatibility testing with another Node executable, set both `TSC_AFTER_NODE_EXECUTABLE` and `TSC_AFTER_EXPECTED_NODE_VERSION` to its path and version.
 
 ```shell
 TSC_AFTER_NODE_EXECUTABLE=/path/to/node TSC_AFTER_EXPECTED_NODE_VERSION=18.11.0 pnpm run test:e2e --run

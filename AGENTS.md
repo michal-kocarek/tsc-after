@@ -81,6 +81,7 @@ Before naming something new, check for an existing term in `pnpm typecheck --hel
 - For CI failure triage, follow [Diagnosing CI failures](.github/DEVELOPMENT.md#diagnosing-ci-failures).
 - Run `pnpm typecheck` when validating code changes; `pnpm build` uses tsdown and does not typecheck.
 - Tests use Vitest and live in `__tests__` next to the code: `*.unit.test.ts` for unit tests, `*.e2e.test.ts` for end-to-end tests.
+- Call test operators such as `describe` and `it` directly, without aliases or wrappers, so IDE and Vitest test discovery work.
 - For test promise handling, follow [the testing guidance](.github/DEVELOPMENT.md#testing).
 - Specify test timeouts using Vitest's options object: `it(name, { timeout }, fn)`.
 - When running or writing E2E tests, including work outside `src/__tests__/`, follow [`src/__tests__/AGENTS.md`](src/__tests__/AGENTS.md).
