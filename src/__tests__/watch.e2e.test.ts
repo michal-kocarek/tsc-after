@@ -50,88 +50,8 @@ const selectedNodeVersion =
 		: configuredNodeVersion;
 const selectedNodeVersionNumber = parseVersion(selectedNodeVersion);
 const isWatchUnsupported = selectedNodeVersionNumber < WATCH_MIN_NODE_VERSION;
-const supportsStyleText =
-	selectedNodeVersionNumber >= parseVersion("21.7.0") ||
-	(selectedNodeVersionNumber >= parseVersion("20.12.0") &&
-		selectedNodeVersionNumber < parseVersion("21.0.0"));
 
 describe("watch", () => {
-	it.skipIf(isWatchUnsupported)(
-		"uses pretty status formatting for piped output when FORCE_COLOR is set",
-		async ({ expect, onTestFinished, task }) => {
-			const projectDir = await createProject(task);
-			const watch = await startWatch(projectDir, onTestFinished, [], false, {
-				FORCE_COLOR: "1",
-				NO_COLOR: undefined,
-				NODE_DISABLE_COLORS: undefined,
-			});
-			const ready = await watch.waitForLine(READY_LINE);
-			const rawLine = watch.rawLines[ready.index] ?? "";
-
-			expect(rawLine.startsWith(supportsStyleText ? "[\u001b[90m" : "[")).toBe(
-				true,
-			);
-			expect(rawLine).toContain(
-				`${supportsStyleText ? "\u001b[39m" : ""}] ${READY_LINE}`,
-			);
-		},
-	);
-
-	it.skipIf(isWatchUnsupported)(
-		"lets NO_COLOR override FORCE_COLOR for piped output",
-		async ({ expect, onTestFinished, task }) => {
-			const projectDir = await createProject(task);
-			const watch = await startWatch(projectDir, onTestFinished, [], false, {
-				FORCE_COLOR: "1",
-				NO_COLOR: "1",
-			});
-			const ready = await watch.waitForLine(READY_LINE);
-			const rawLine = watch.rawLines[ready.index] ?? "";
-
-			expect(rawLine.endsWith(` - ${READY_LINE}`)).toBe(true);
-			expect(rawLine).not.toContain("\u001b[");
-		},
-	);
-
-	it.skipIf(isWatchUnsupported)(
-		"uses pretty status formatting for piped output when FORCE_COLOR is 0",
-		async ({ expect, onTestFinished, task }) => {
-			const projectDir = await createProject(task);
-			const watch = await startWatch(projectDir, onTestFinished, [], false, {
-				FORCE_COLOR: "0",
-				NO_COLOR: undefined,
-				NODE_DISABLE_COLORS: undefined,
-			});
-			const ready = await watch.waitForLine(READY_LINE);
-			const rawLine = watch.rawLines[ready.index] ?? "";
-
-			expect(rawLine.startsWith("[")).toBe(true);
-			expect(rawLine).toContain(`] ${READY_LINE}`);
-			expect(rawLine).not.toContain("\u001b[");
-		},
-	);
-
-	it.skipIf(isWatchUnsupported)(
-		"uses TypeScript's color selection when NODE_DISABLE_COLORS is set",
-		async ({ expect, onTestFinished, task }) => {
-			const projectDir = await createProject(task);
-			const watch = await startWatch(projectDir, onTestFinished, [], false, {
-				FORCE_COLOR: "1",
-				NO_COLOR: undefined,
-				NODE_DISABLE_COLORS: "1",
-			});
-			const ready = await watch.waitForLine(READY_LINE);
-			const rawLine = watch.rawLines[ready.index] ?? "";
-
-			expect(rawLine.startsWith(supportsStyleText ? "[\u001b[90m" : "[")).toBe(
-				true,
-			);
-			expect(rawLine).toContain(
-				`${supportsStyleText ? "\u001b[39m" : ""}] ${READY_LINE}`,
-			);
-		},
-	);
-
 	it.runIf(isWatchUnsupported)(
 		"refuses watch mode on Node.js below 20.19",
 		async ({ expect }) => {

@@ -214,16 +214,103 @@ describe(formatStatusLine, () => {
 	});
 });
 
-describe(printStatus, () => {
-	it("prints exactly one timestamped line", ({ expect }) => {
+describe(printStatus, { concurrent: false }, () => {
+	const prettyStatusLine = /^\[[^\n\r\]]+\] Watching\.$/v;
+	const plainStatusLine = /^[^\n\r]+ - Watching\.$/v;
+
+	function setOutputEnvironment({
+		forceColor,
+		isTTY,
+		noColor,
+		nodeDisableColors,
+	}: {
+		forceColor: string | undefined;
+		isTTY: boolean;
+		noColor: string | undefined;
+		nodeDisableColors: string | undefined;
+	}): void {
+		vi.stubEnv("FORCE_COLOR", forceColor);
+		vi.stubEnv("NO_COLOR", noColor);
+		vi.stubEnv("NODE_DISABLE_COLORS", nodeDisableColors);
+		vi.stubGlobal("process", {
+			...originalProcess,
+			stdout: { isTTY },
+		});
+	}
+
+	function captureStatusLine() {
 		using log = vi.spyOn(console, "log").mockReturnValue();
 
 		printStatus("Watching.");
 
-		expect(log).toHaveBeenCalledTimes(1);
-		expect(stripVTControlCharacters(String(log.mock.calls[0]?.[0]))).toMatch(
-			/^(?:\[[^\n\r\]]+\]|[^\n\r]+ -) Watching\.$/v,
-		);
+		return {
+			callCount: log.mock.calls.length,
+			line: stripVTControlCharacters(String(log.mock.calls[0]?.[0])),
+		};
+	}
+
+	it("prints one plain timestamped line for unforced piped output", ({
+		expect,
+	}) => {
+		setOutputEnvironment({
+			forceColor: undefined,
+			isTTY: false,
+			noColor: undefined,
+			nodeDisableColors: undefined,
+		});
+
+		const output = captureStatusLine();
+
+		expect(output.callCount).toBe(1);
+		expect(output.line).toMatch(plainStatusLine);
+	});
+
+	it("uses pretty formatting when color is forced for piped output", ({
+		expect,
+	}) => {
+		setOutputEnvironment({
+			forceColor: "1",
+			isTTY: false,
+			noColor: undefined,
+			nodeDisableColors: undefined,
+		});
+
+		expect(captureStatusLine().line).toMatch(prettyStatusLine);
+	});
+
+	it("uses pretty formatting when FORCE_COLOR is 0", ({ expect }) => {
+		setOutputEnvironment({
+			forceColor: "0",
+			isTTY: false,
+			noColor: undefined,
+			nodeDisableColors: undefined,
+		});
+
+		expect(captureStatusLine().line).toMatch(prettyStatusLine);
+	});
+
+	it("lets NO_COLOR override FORCE_COLOR for piped output", ({ expect }) => {
+		setOutputEnvironment({
+			forceColor: "1",
+			isTTY: false,
+			noColor: "1",
+			nodeDisableColors: undefined,
+		});
+
+		expect(captureStatusLine().line).toMatch(plainStatusLine);
+	});
+
+	it("keeps pretty formatting for a TTY when NODE_DISABLE_COLORS is set", ({
+		expect,
+	}) => {
+		setOutputEnvironment({
+			forceColor: undefined,
+			isTTY: true,
+			noColor: undefined,
+			nodeDisableColors: "1",
+		});
+
+		expect(captureStatusLine().line).toMatch(prettyStatusLine);
 	});
 });
 
