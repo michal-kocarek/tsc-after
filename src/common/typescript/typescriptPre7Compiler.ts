@@ -4,19 +4,17 @@ import ts from "typescript";
 import type { Compiler, ParsedProject } from "./compiler.ts";
 
 import { UserError } from "../errors.ts";
+import {
+	type ConfigFileMetadata,
+	getProgramCommonSourceDirectory,
+	isConfigFileMetadata,
+} from "./typescriptPre7Helpers.ts";
 import { TYPESCRIPT_6_0, typescriptVersion } from "./version.ts";
-
-type ConfigFileMetadata = Pick<
-	ts.TsConfigSourceFile,
-	"extendedSourceFiles" | "fileName"
->;
 
 type ParsedCommandLine = ts.ParsedCommandLine & {
 	configFile: ConfigFileMetadata;
 };
 
-const COMMON_SOURCE_DIRECTORY_ERROR =
-	"Cannot determine the effective rootDir because TypeScript's Program.getCommonSourceDirectory method is unavailable or returned a non-string value.";
 const CONFIG_FILE_METADATA_ERROR =
 	"Cannot read the TypeScript config file metadata from the parsed command line.";
 
@@ -111,62 +109,6 @@ export class TypeScriptPre7Compiler implements Compiler {
 
 		return getProgramCommonSourceDirectory(program);
 	}
-}
-
-/**
- * Call private `getCommonSourceDirectory` method on TypeScript program instance.
- */
-function getProgramCommonSourceDirectory(program: ts.Program): string {
-	// Method is present in our supported TS version range, despite being private.
-	// Verify in call-time as well that it exists and returns string.
-
-	if (!hasTsProgramGetCommonSourceDirectoryMethod(program)) {
-		throw new UserError(COMMON_SOURCE_DIRECTORY_ERROR);
-	}
-
-	const rootDir: unknown = program.getCommonSourceDirectory();
-	if (typeof rootDir !== "string") {
-		throw new UserError(COMMON_SOURCE_DIRECTORY_ERROR);
-	}
-
-	return rootDir;
-}
-
-/**
- * Check if TypeScript program instance has `getCommonSourceDirectory` method.
- */
-function hasTsProgramGetCommonSourceDirectoryMethod(
-	program: ts.Program,
-): program is ts.Program & { getCommonSourceDirectory: () => unknown } {
-	return (
-		"getCommonSourceDirectory" in program &&
-		typeof program.getCommonSourceDirectory === "function"
-	);
-}
-
-function isConfigFileMetadata(value: unknown): value is ConfigFileMetadata {
-	if (
-		typeof value !== "object" ||
-		value === null ||
-		!("fileName" in value) ||
-		typeof value.fileName !== "string"
-	) {
-		return false;
-	}
-
-	if (
-		"extendedSourceFiles" in value &&
-		value.extendedSourceFiles !== undefined
-	) {
-		return (
-			Array.isArray(value.extendedSourceFiles) &&
-			value.extendedSourceFiles.every(
-				(fileName: unknown) => typeof fileName === "string",
-			)
-		);
-	}
-
-	return true;
 }
 
 function isDeclarationFileName(fileName: string): boolean {
