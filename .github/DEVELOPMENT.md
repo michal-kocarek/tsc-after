@@ -54,13 +54,13 @@ Run `pnpm build` to compile source files from `src/` into `dist/` and clean stal
 pnpm build
 ```
 
-Use TypeScript's watch mode to continuously emit files while you save changes:
+Use the watch script to run TypeScript and `tsc-after` together with `tsconfig.build.json` while you save changes:
 
 ```shell
 pnpm watch
 ```
 
-Watch mode does not clean stale outputs; run `pnpm build` afterward to clean them.
+Cleanup runs independently and on a best-effort basis, so some stale outputs may remain pending.
 
 ## Formatting
 
