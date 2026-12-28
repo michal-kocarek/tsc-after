@@ -42,29 +42,9 @@ A copy is up to date when its size matches and its modified time differs from th
 
 ## Watch mode
 
-`tsc-after --watch` runs beside `tsc --watch`; it doesn't start or monitor the compiler, so cleanup is not gated on compiler success.
-Running the companion alone is unsupported ([ADR-0002](../docs/adr/0002-watch-mode-runs-beside-tsc-watch.md)).
-Both processes must use the same project and output options.
-
-Watch mode loads Chokidar 6.0.1's automatic backend without polling.
-On macOS, a file present in the initial scan may not produce an event before Chokidar's `ready` event, so startup reconciles the initial inventory before cleanup and watch replacement overlaps old and new watches until ready ([ADR-0004](../docs/adr/0004-watch-mode-uses-chokidar.md)).
-
-Watches cover cleanup roots recursively, copy sources, directories containing current source files, the selected config file's directory, and pre-7 extended config file directories.
-TypeScript 7 doesn't expose extended config paths, so an extended-config change is picked up by the next cycle started by another watched event ([#48](https://github.com/michal-kocarek/tsc-after/issues/48)).
-A missing path is observed through its nearest existing ancestor.
-A cycle refuses a recursive watch at or above the home directory or filesystem root, but later cycles continue.
-
-The watch-only Node.js minimum is 20.19.0; one-shot runs keep the existing minimums in `package.json`.
-Watch scheduling uses a 250 ms quiet period capped at 5 seconds.
-Plans that see changes are discarded; after five consecutive discards, retries are capped at one every 5 seconds.
-Removal requires two plans at least 2 seconds apart; `ctime` is compared with a 1-second margin for whole-second file systems.
-At most five follow-up cycles run without a new event, and entries with timestamps over 60 seconds in the future are not retried.
-Watch mode never removes an empty cleanup root.
-
-Use `--watch --dry` as an invalid-arguments case (exit code 2); one-shot `--dry` retains its existing meaning.
-An error or refusal ends only the current cycle, and a later event or scheduled follow-up can retry it.
-The watch E2E suite runs against Chokidar and the real CLI on Linux, macOS, and Windows; TypeScript 7.1 compatibility entries run on Linux and Windows.
-The filesystem `ctime` hold-back test uses real files and controlled plan times.
+See [watch mode](../docs/watch.md) for behavior and safety limits, and the linked ADRs for design decisions.
+The watch E2E suite exercises Chokidar and the real CLI; the filesystem `ctime` hold-back test uses real files and controlled plan times.
+Cover `--watch --dry` as an invalid-arguments case (exit code 2).
 
 ## Building
 
@@ -139,8 +119,7 @@ pnpm run test --run --coverage
 
 The E2E helper runs the TypeScript entrypoint under Vitest's Node runtime so Vitest can map child-process coverage to production source.
 When `TSC_AFTER_NODE_EXECUTABLE` selects another Node executable, the helper runs the built CLI instead; build first, and that subprocess does not contribute source coverage.
-Long-running watch tests use `TSC_AFTER_WATCH_NODE_EXECUTABLE` when set, or Vitest's Node runtime otherwise.
-CI sets it to Node.js 20.19.0 for the macOS minimum-version watch run.
+See [`watch.e2e.test.ts`](../src/__tests__/watch.e2e.test.ts) and the [CI matrix](./workflows/ci.yaml) for watch E2E runtime selection.
 
 For compatibility testing with another Node executable, set `TSC_AFTER_NODE_EXECUTABLE` and `TSC_AFTER_EXPECTED_NODE_VERSION`.
 Both default to the Node version running Vitest:
@@ -149,20 +128,21 @@ Both default to the Node version running Vitest:
 TSC_AFTER_NODE_EXECUTABLE=/path/to/node TSC_AFTER_EXPECTED_NODE_VERSION=18.11.0 pnpm run test:e2e --run
 ```
 
-The supported ranges live in `package.json`.
+The package's Node.js and TypeScript peer ranges live in `package.json`; the supported combination also depends on the TypeScript version and whether watch mode is used.
 The CLI uses [`util.parseArgs()`'s `default` option](https://nodejs.org/api/util.html#utilparseargsconfig), added in Node.js 16.19.0 and 18.11.0; this is why the Node.js range is `^16.19.0 || >=18.11.0` and excludes Node.js 17 and 18.0 through 18.10.
 The TypeScript peer range is `>=4.2.4 <7 || >=7.1.2 <8`.
 TypeScript 7.1.2 uses [`process.getBuiltinModule`](https://nodejs.org/api/process.html#processgetbuiltinmoduleid), added in Node.js 20.16.0 and 22.3.0; Node.js 21 and 22.0 through 22.2 do not provide it.
-Although TypeScript 7.1.2 declares Node.js `>=16.20.0`, its `tsc` entrypoint and synchronous API fail on Node.js 16.20.2; its supported runtime range is `^20.16.0 || >=22.3.0`.
+Although TypeScript 7.1.2 declares Node.js `>=16.20.0`, its `tsc` entrypoint and synchronous API fail on Node.js 16.20.2.
+The supported range for TypeScript 7 is `^20.19.0 || >=22.3.0` for both one-shot and watch mode; this is a support boundary, not a new runtime refusal.
+For TypeScript 4.2.4–6.x, one-shot runs retain the package's Node.js range, while watch mode requires Node.js 20.19.0 or newer.
 These are API availability and runtime requirements, not a policy against odd-numbered Node.js lines; reconsider the exclusions if the CLI or compiler requirements change.
 Keep TypeScript 6 as the default development compiler while typechecking and lint tooling still require TypeScript's pre-7 API.
 TypeScript 4.2 is the oldest supported minor because earlier versions compute output paths differently without `rootDir`; 4.2.4 is the latest patch of that release line.
 `README.md` gives users only a summary of these ranges; keep the exact bounds and their reasons here.
 
 Every entry of the CI test job runs the full unit and end-to-end suites together with coverage.
-The entries cover the locked TypeScript on Ubuntu and Windows, macOS with the watch-mode minimum Node.js, and the lowest supported version of each Node.js line.
-They also cover TypeScript 4.2.4 on Node.js 16.19.0 and TypeScript 7.1.2 on Node.js 20.16.0 and 22.3.0, the development runtime, and Windows.
-Vitest always runs on the development runtime from `package.json`; the Node.js entry selects the one-shot CLI runtime, and the macOS entry selects Node.js 20.19.0 for watch E2E subprocesses.
+The entries cover the locked TypeScript, the oldest supported TypeScript, TypeScript 7.1.2, and representative Node.js versions and operating systems.
+Vitest always runs on the development runtime from `package.json`; a Node.js matrix entry selects a CLI runtime for compatibility testing.
 See the comments in `.github/workflows/ci.yaml` for the pairing rationale and the source of truth for the matrix.
 The `main branch required checks` ruleset requires `CI Gate` and `Conventional title`; `CI Gate` fails unless every job in its `needs` succeeds, so add each CI job that should block merging to its `needs` instead of listing it in the ruleset.
 Repository admins and deploy keys can bypass both checks on PRs and direct pushes, so use the bypass only when the checks cannot run.

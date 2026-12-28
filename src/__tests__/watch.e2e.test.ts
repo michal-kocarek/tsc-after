@@ -34,11 +34,34 @@ const expectedNodeVersion =
 	configuredNodeVersion === undefined || configuredNodeVersion === ""
 		? process.versions.node
 		: configuredNodeVersion;
-const watchNodeExecutable =
-	// eslint-disable-next-line n/no-process-env -- CI selects the supported watch runtime.
-	process.env["TSC_AFTER_WATCH_NODE_EXECUTABLE"] ?? process.execPath;
 
 describe("watch", { concurrent: false }, () => {
+	it("starts the CLI with the selected Node runtime when it supports watch", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		const cli = startTscAfter(["--version"], { onTestFinished });
+		const { line } = await cli.waitForLine(/^tsc-after\//v);
+		const watchVersion = supportsWatch(expectedNodeVersion)
+			? expectedNodeVersion
+			: process.versions.node;
+
+		expect(line).toContain(` node-${watchVersion} `);
+	});
+
+	it("rejects a compatibility executable that is not an absolute Node path", async ({
+		expect,
+	}) => {
+		vi.stubEnv("TSC_AFTER_NODE_EXECUTABLE", "node --version");
+		try {
+			await expect(runTscAfter(["--version"])).rejects.toThrow(
+				"TSC_AFTER_NODE_EXECUTABLE must be an absolute path to node or node.exe.",
+			);
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
 	it.runIf(!supportsWatch(expectedNodeVersion))(
 		"refuses watch mode on Node.js below 20.19",
 		async ({ expect }) => {
@@ -226,7 +249,6 @@ describe("watch", { concurrent: false }, () => {
 			await writeFile(join(projectDir, "tsconfig.json"), "{");
 			const watch = startTscAfter(["--watch", "--verbose"], {
 				cwd: projectDir,
-				nodeExecutable: watchNodeExecutable,
 				onTestFinished,
 			});
 			const failure = await watch.waitForLine(/^error: /v);
@@ -256,7 +278,6 @@ describe("watch", { concurrent: false }, () => {
 				],
 				{
 					cwd: projectDir,
-					nodeExecutable: watchNodeExecutable,
 					onTestFinished,
 				},
 			);
@@ -599,7 +620,6 @@ describe("watch", { concurrent: false }, () => {
 			const watch = startTscAfter(["--watch", "--verbose"], {
 				cwd: projectDir,
 				env: { HOME: join(projectDir, "dist") },
-				nodeExecutable: watchNodeExecutable,
 				onTestFinished,
 			});
 
@@ -642,7 +662,7 @@ async function startWatch(
 ) {
 	const watch = startTscAfter(
 		["--watch", ...(verbose ? ["--verbose"] : []), ...extraArgs],
-		{ cwd: projectDir, nodeExecutable: watchNodeExecutable, onTestFinished },
+		{ cwd: projectDir, onTestFinished },
 	);
 	await watch.waitForLine(READY_LINE);
 	return watch;

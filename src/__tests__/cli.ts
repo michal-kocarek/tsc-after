@@ -1,8 +1,16 @@
 import type { TestContext } from "vitest";
 
-import { execa } from "execa";
+import { execa, execaSync } from "execa";
 import { createRequire } from "node:module";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import {
+	basename,
+	dirname,
+	isAbsolute,
+	join,
+	relative,
+	resolve,
+	sep,
+} from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
 import { repositoryRoot } from "./project.ts";
@@ -54,7 +62,6 @@ interface RunOptions {
 interface StartOptions {
 	cwd?: string;
 	env?: Record<string, string | undefined>;
-	nodeExecutable?: string;
 	onTestFinished: TestContext["onTestFinished"];
 }
 
@@ -89,8 +96,10 @@ export async function listEmittedFiles(
 }
 
 export function runTsc(args: readonly string[], opts: RunOptions = {}) {
-	return execa(getNodeExecutable(), [tscPath, ...args], {
+	return execa(tscPath, args, {
 		...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
+		node: true,
+		nodePath: getNodeExecutable(),
 		reject: !(opts.allowFailure ?? false),
 	});
 }
@@ -120,10 +129,7 @@ export function startTscAfter(
 	args: readonly string[],
 	opts: StartOptions,
 ): TscAfterProcess {
-	const command = resolveTscAfterCommand(
-		args,
-		opts.nodeExecutable ?? process.execPath,
-	);
+	const command = resolveTscAfterCommand(args, getWatchNodeExecutable());
 	const subprocess = execa(command.file, command.args, {
 		...command.options,
 		buffer: false,
@@ -222,7 +228,40 @@ export function withCleanModes<T extends object>(
 
 function getNodeExecutable() {
 	// eslint-disable-next-line n/no-process-env -- CLI runtime override.
-	return process.env["TSC_AFTER_NODE_EXECUTABLE"] ?? process.execPath;
+	const nodeExecutable = process.env["TSC_AFTER_NODE_EXECUTABLE"];
+	if (nodeExecutable === undefined) {
+		return process.execPath;
+	}
+	if (
+		!isAbsolute(nodeExecutable) ||
+		!/^node(?:\.exe)?$/iv.test(basename(nodeExecutable)) ||
+		nodeExecutable.includes("\0")
+	) {
+		throw new Error(
+			"TSC_AFTER_NODE_EXECUTABLE must be an absolute path to node or node.exe.",
+		);
+	}
+	return nodeExecutable;
+}
+
+function getWatchNodeExecutable() {
+	const nodeExecutable = getNodeExecutable();
+	if (nodeExecutable === process.execPath) {
+		return nodeExecutable;
+	}
+	const { stdout } = execaSync("--version", [], {
+		node: true,
+		nodePath: nodeExecutable,
+	});
+	const match = /^v(?<major>\d+)\.(?<minor>\d+)\./v.exec(stdout);
+	if (match?.groups === undefined) {
+		throw new Error(`Could not determine Node.js version: ${stdout}`);
+	}
+	const major = Number(match.groups["major"]);
+	const minor = Number(match.groups["minor"]);
+	return major > 20 || (major === 20 && minor >= 19)
+		? nodeExecutable
+		: process.execPath;
 }
 
 function matches(matcher: LineMatcher, line: string): boolean {
@@ -248,9 +287,9 @@ function resolveTscAfterCommand(
 				options: { env, node: true, nodePath: nodeExecutable },
 			}
 		: {
-				args: [tscAfterBundlePath, ...args],
-				file: nodeExecutable,
-				options: { env, node: false, nodePath: nodeExecutable },
+				args,
+				file: tscAfterBundlePath,
+				options: { env, node: true, nodePath: nodeExecutable },
 			};
 }
 

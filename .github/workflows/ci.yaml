@@ -100,7 +100,6 @@ jobs:
           # Exercise the real watch implementation at its minimum Node.js version.
           - os: macos
             node: 20.19.0
-            watchRuntime: true
           # Locked TypeScript on the oldest Node.js 16; keep this axis in sync with engines.node.
           - node: 16.19.0
           # Locked TypeScript on the oldest supported Node.js 18.
@@ -116,9 +115,9 @@ jobs:
           # Oldest supported TypeScript on oldest Node.js; keep in sync with peerDependencies.
           - typescript: 4.2.4
             node: 16.19.0
-          # Stable TS7.1 adapter on the oldest Node.js with process.getBuiltinModule.
+          # Stable TS7.1 adapter on the oldest Node.js supported by watch mode.
           - typescript: 7.1.2
-            node: 20.16.0
+            node: 20.19.0
           # Stable TS7.1 adapter on the Node.js 22 line's first supported release.
           - typescript: 7.1.2
             node: 22.3.0
@@ -140,9 +139,6 @@ jobs:
       - if: ${{ matrix.node != '' }}
         name: Save compatibility Node executable
         run: echo "TSC_AFTER_NODE_EXECUTABLE=$(command -v node)" >> "$GITHUB_ENV"
-      - if: ${{ matrix.watchRuntime == true }}
-        name: Save supported watch Node executable
-        run: echo "TSC_AFTER_WATCH_NODE_EXECUTABLE=$TSC_AFTER_NODE_EXECUTABLE" >> "$GITHUB_ENV"
       - uses: $/.github/actions/prepare
       # Keep the locked build for the version check; the helper builds its snapshot separately.
       - run: pnpm build

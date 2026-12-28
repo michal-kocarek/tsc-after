@@ -69,12 +69,11 @@ concurrently -k "tsc -w -p tsconfig.build.json" "tsc-after -w -p tsconfig.build.
 
 Use the same project and output options for both processes; `tsc-after` cannot see compiler-only command-line options.
 
-- `--watch` cannot be combined with `--dry`; one-shot `--dry` is unchanged ([#28](https://github.com/michal-kocarek/tsc-after/issues/28)).
-- Watch mode delays stale-output removals by a few seconds ([#28](https://github.com/michal-kocarek/tsc-after/issues/28)).
-- Watch mode keeps an empty cleanup root ([#28](https://github.com/michal-kocarek/tsc-after/issues/28)).
-- Watch mode can clean during a failed build because it cannot observe compiler success ([#28](https://github.com/michal-kocarek/tsc-after/issues/28)).
-- TypeScript 7 extended-config changes take effect when another watched event starts a cycle ([#48](https://github.com/michal-kocarek/tsc-after/issues/48)).
-- Running `tsc-after --watch` without `tsc --watch` is unsupported ([#28](https://github.com/michal-kocarek/tsc-after/issues/28)).
+Watch mode holds back uncertain removals and retries on a best-effort basis, so some stale outputs may remain pending.
+It runs independently of the compiler and can clean during a failed build; running it without `tsc --watch` is unsupported ([#28](https://github.com/michal-kocarek/tsc-after/issues/28)).
+It keeps empty cleanup roots, and `--watch` cannot be combined with `--dry` ([#28](https://github.com/michal-kocarek/tsc-after/issues/28)).
+With TypeScript 7, extended-config changes take effect when another watched event starts a cycle ([#48](https://github.com/michal-kocarek/tsc-after/issues/48)).
+See [watch mode details](./docs/watch.md) for scheduling and safety limits.
 
 Now that `outDir` survives between builds, turn on [`incremental`](https://www.typescriptlang.org/tsconfig/#incremental) in your tsconfig, so `tsc` re-emits only what changed.
 
@@ -88,6 +87,7 @@ Now that `outDir` survives between builds, turn on [`incremental`](https://www.t
   Files whose size and modification time match the source are skipped; copies keep the source's modification time.
   Repeat the flag to copy more files or directories.
 - `--noClean`: Skip cleanup and only run `--copy`.
+- `--watch`, `-w`: Watch for changes alongside `tsc --watch`.
 - `--help`, `-h`: Print the help message.
 - `--version`: Print the version.
 
@@ -112,7 +112,7 @@ Now that `outDir` survives between builds, turn on [`incremental`](https://www.t
 
 - Watch mode requires Node.js 20.19.0 or newer ([#28](https://github.com/michal-kocarek/tsc-after/issues/28)).
 - TypeScript 4.2.4–6.x: minimum Node.js 16.19.
-- TypeScript 7.1.2–7.x: minimum Node.js 20.16.
+- TypeScript 7.1.2–7.x: Node.js `^20.19.0 || >=22.3.0`, for both one-shot and watch mode.
 - Some Node.js releases are unsupported; see the [exact compatibility ranges](./.github/DEVELOPMENT.md#testing).
 
 ## Contributing
