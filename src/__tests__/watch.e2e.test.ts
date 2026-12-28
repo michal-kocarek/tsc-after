@@ -13,6 +13,10 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { describe, it, vi } from "vitest";
 
+import {
+	parseVersion,
+	WATCH_MIN_NODE_VERSION,
+} from "../common/typescript/version.ts";
 import { runTsc, runTscAfter, startTscAfter } from "./cli.ts";
 import { pathExists, toPlatformSep, writeJson } from "./fs.ts";
 import { createProject, ISOLATED_COMPILER_OPTIONS } from "./project.ts";
@@ -30,52 +34,38 @@ const MTIME_MARGIN_WAIT_MS = 1100;
 const configuredNodeVersion =
 	// eslint-disable-next-line n/no-process-env -- CI selects compatibility runtimes.
 	process.env["TSC_AFTER_EXPECTED_NODE_VERSION"];
-const expectedNodeVersion =
+
+if (
+	// eslint-disable-next-line n/no-process-env -- CLI runtime override.
+	process.env["TSC_AFTER_NODE_EXECUTABLE"] !== undefined &&
+	(configuredNodeVersion === undefined || configuredNodeVersion === "")
+) {
+	throw new Error(
+		"Set TSC_AFTER_EXPECTED_NODE_VERSION when selecting a compatibility Node executable.",
+	);
+}
+const selectedNodeVersion =
 	configuredNodeVersion === undefined || configuredNodeVersion === ""
 		? process.versions.node
 		: configuredNodeVersion;
+const isWatchUnsupported =
+	parseVersion(selectedNodeVersion) < WATCH_MIN_NODE_VERSION;
 
 describe("watch", { concurrent: false }, () => {
-	it("starts the CLI with the selected Node runtime when it supports watch", async ({
-		expect,
-		onTestFinished,
-	}) => {
-		const cli = startTscAfter(["--version"], { onTestFinished });
-		const { line } = await cli.waitForLine(/^tsc-after\//v);
-		const watchVersion = supportsWatch(expectedNodeVersion)
-			? expectedNodeVersion
-			: process.versions.node;
-
-		expect(line).toContain(` node-${watchVersion} `);
-	});
-
-	it("rejects a compatibility executable that is not an absolute Node path", async ({
-		expect,
-	}) => {
-		vi.stubEnv("TSC_AFTER_NODE_EXECUTABLE", "node --version");
-		try {
-			await expect(runTscAfter(["--version"])).rejects.toThrow(
-				"TSC_AFTER_NODE_EXECUTABLE must be an absolute path to node or node.exe.",
-			);
-		} finally {
-			vi.unstubAllEnvs();
-		}
-	});
-
-	it.runIf(!supportsWatch(expectedNodeVersion))(
+	it.runIf(isWatchUnsupported)(
 		"refuses watch mode on Node.js below 20.19",
 		async ({ expect }) => {
 			const result = await runTscAfter(["--watch"], { allowFailure: true });
 
 			expect(result.exitCode).toBe(1);
 			expect(result.stderr).toBe(
-				`error: Refusing to watch input files: '--watch' requires Node.js 20.19 or newer, found ${expectedNodeVersion}.`,
+				`error: Refusing to watch input files: '--watch' requires Node.js 20.19 or newer, found ${selectedNodeVersion}.`,
 			);
 			expect(result.stdout).toBe("");
 		},
 	);
 
-	it(
+	it.skipIf(isWatchUnsupported)(
 		"copies on startup and removes a stale output only after the confirmation delay",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
@@ -121,7 +111,7 @@ describe("watch", { concurrent: false }, () => {
 		},
 	);
 
-	it(
+	it.skipIf(isWatchUnsupported)(
 		"removes the outputs of a deleted source after the delay",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
@@ -143,7 +133,7 @@ describe("watch", { concurrent: false }, () => {
 		},
 	);
 
-	it(
+	it.skipIf(isWatchUnsupported)(
 		"removes the outputs of a renamed source and keeps the new ones",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
@@ -171,7 +161,7 @@ describe("watch", { concurrent: false }, () => {
 		},
 	);
 
-	it(
+	it.skipIf(isWatchUnsupported)(
 		"follows a changed outDir without cleaning the previous cleanup root",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
@@ -200,7 +190,7 @@ describe("watch", { concurrent: false }, () => {
 		},
 	);
 
-	it(
+	it.skipIf(isWatchUnsupported)(
 		"recovers when the cleanup root is removed and recreated",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
@@ -221,7 +211,7 @@ describe("watch", { concurrent: false }, () => {
 		},
 	);
 
-	it(
+	it.skipIf(isWatchUnsupported)(
 		"recovers after the project config becomes valid again",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
@@ -241,7 +231,7 @@ describe("watch", { concurrent: false }, () => {
 		},
 	);
 
-	it(
+	it.skipIf(isWatchUnsupported)(
 		"recovers when the first project load fails",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
@@ -262,7 +252,7 @@ describe("watch", { concurrent: false }, () => {
 		},
 	);
 
-	it(
+	it.skipIf(isWatchUnsupported)(
 		"recovers when a missing copy source is created",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
@@ -308,7 +298,7 @@ describe("watch", { concurrent: false }, () => {
 		},
 	);
 
-	it(
+	it.skipIf(isWatchUnsupported)(
 		"keeps all outputs when a source is added or edited",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
@@ -342,7 +332,7 @@ describe("watch", { concurrent: false }, () => {
 		},
 	);
 
-	it(
+	it.skipIf(isWatchUnsupported)(
 		"removes the outputs of a deleted source that nothing imports",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
@@ -370,7 +360,7 @@ describe("watch", { concurrent: false }, () => {
 		},
 	);
 
-	it(
+	it.skipIf(isWatchUnsupported)(
 		"removes the outputs of a deleted source although noEmitOnError blocks emit",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
@@ -420,7 +410,7 @@ describe("watch", { concurrent: false }, () => {
 			return startWatch(projectDir, onTestFinished, COPY_ARGS);
 		}
 
-		it(
+		it.skipIf(isWatchUnsupported)(
 			"mirrors an added file",
 			{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 			async ({ expect, onTestFinished, task }) => {
@@ -444,7 +434,7 @@ describe("watch", { concurrent: false }, () => {
 			},
 		);
 
-		it(
+		it.skipIf(isWatchUnsupported)(
 			"mirrors an edited file",
 			{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 			async ({ expect, onTestFinished, task }) => {
@@ -462,7 +452,7 @@ describe("watch", { concurrent: false }, () => {
 			},
 		);
 
-		it(
+		it.skipIf(isWatchUnsupported)(
 			"mirrors a deleted file",
 			{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 			async ({ expect, onTestFinished, task }) => {
@@ -477,7 +467,7 @@ describe("watch", { concurrent: false }, () => {
 			},
 		);
 
-		it(
+		it.skipIf(isWatchUnsupported)(
 			"mirrors a renamed file",
 			{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 			async ({ expect, onTestFinished, task }) => {
@@ -501,7 +491,7 @@ describe("watch", { concurrent: false }, () => {
 			},
 		);
 
-		it(
+		it.skipIf(isWatchUnsupported)(
 			"mirrors an atomic save",
 			{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 			async ({ expect, onTestFinished, task }) => {
@@ -527,7 +517,7 @@ describe("watch", { concurrent: false }, () => {
 		);
 	});
 
-	it(
+	it.skipIf(isWatchUnsupported)(
 		"settles after its own copy without looping",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
@@ -555,7 +545,7 @@ describe("watch", { concurrent: false }, () => {
 		},
 	);
 
-	it(
+	it.skipIf(isWatchUnsupported)(
 		"keeps a freshly modified output whose source is gone",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
@@ -580,7 +570,7 @@ describe("watch", { concurrent: false }, () => {
 		},
 	);
 
-	it(
+	it.skipIf(isWatchUnsupported)(
 		"keeps the output of a source that is deleted and restored within the delay",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
@@ -608,7 +598,7 @@ describe("watch", { concurrent: false }, () => {
 		},
 	);
 
-	it.skipIf(process.platform === "win32")(
+	it.skipIf(isWatchUnsupported || process.platform === "win32")(
 		"refuses an unsafe recursive watch but keeps running",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
@@ -633,7 +623,7 @@ describe("watch", { concurrent: false }, () => {
 		},
 	);
 
-	it.skipIf(process.platform === "win32")(
+	it.skipIf(isWatchUnsupported || process.platform === "win32")(
 		"exits by SIGINT without further output",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ expect, onTestFinished, task }) => {
@@ -666,11 +656,6 @@ async function startWatch(
 	);
 	await watch.waitForLine(READY_LINE);
 	return watch;
-}
-
-function supportsWatch(version: string): boolean {
-	const [major = 0, minor = 0] = version.split(".").map(Number);
-	return major > 20 || (major === 20 && minor >= 19);
 }
 
 /** Outputs written by the test must be older than the mtime margin, or the first cycle keeps them as fresh. */

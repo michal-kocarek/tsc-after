@@ -1,6 +1,6 @@
 import type { TestContext } from "vitest";
 
-import { execa, execaSync } from "execa";
+import { execa } from "execa";
 import { createRequire } from "node:module";
 import {
 	basename,
@@ -129,7 +129,7 @@ export function startTscAfter(
 	args: readonly string[],
 	opts: StartOptions,
 ): TscAfterProcess {
-	const command = resolveTscAfterCommand(args, getWatchNodeExecutable());
+	const command = resolveTscAfterCommand(args);
 	const subprocess = execa(command.file, command.args, {
 		...command.options,
 		buffer: false,
@@ -242,26 +242,6 @@ function getNodeExecutable() {
 		);
 	}
 	return nodeExecutable;
-}
-
-function getWatchNodeExecutable() {
-	const nodeExecutable = getNodeExecutable();
-	if (nodeExecutable === process.execPath) {
-		return nodeExecutable;
-	}
-	const { stdout } = execaSync("--version", [], {
-		node: true,
-		nodePath: nodeExecutable,
-	});
-	const match = /^v(?<major>\d+)\.(?<minor>\d+)\./v.exec(stdout);
-	if (match?.groups === undefined) {
-		throw new Error(`Could not determine Node.js version: ${stdout}`);
-	}
-	const major = Number(match.groups["major"]);
-	const minor = Number(match.groups["minor"]);
-	return major > 20 || (major === 20 && minor >= 19)
-		? nodeExecutable
-		: process.execPath;
 }
 
 function matches(matcher: LineMatcher, line: string): boolean {

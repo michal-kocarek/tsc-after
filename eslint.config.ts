@@ -224,6 +224,17 @@ export default defineConfig(
 					],
 				},
 			],
+			"no-restricted-properties": [
+				"error",
+				{
+					message: "Vitest automatically restores environment variables.",
+					property: "unstubAllEnvs",
+				},
+				{
+					message: "Vitest automatically restores globals.",
+					property: "unstubAllGlobals",
+				},
+			],
 			"vitest/max-expects": ["warn", { max: 10 }],
 			"vitest/no-hooks": "off",
 			"vitest/prefer-expect-assertions": "off",

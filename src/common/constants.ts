@@ -29,9 +29,6 @@ export const WATCH_MAX_FOLLOW_UPS = 5;
 /** Timestamps further ahead than this are reported and never scheduled. */
 export const WATCH_MAX_FUTURE_SKEW_MS = 60_000;
 
-/** Oldest Node.js release on which Chokidar's watching was verified (ADR-0004). */
-export const WATCH_MIN_NODE_VERSION = "20.19.0";
-
 export const cliArgsOptions = {
 	// NOTE: Argument names MUST use camelCase notation (to mimic `tsc` arguments convention)
 

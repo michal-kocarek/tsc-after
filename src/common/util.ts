@@ -1,10 +1,10 @@
 import * as util from "node:util";
 
-import { cliArgsOptions, WATCH_MIN_NODE_VERSION } from "./constants.ts";
+import { cliArgsOptions } from "./constants.ts";
 import { parseCopyEntry } from "./copy.ts";
 import { isNodeErrorOf, UserError } from "./errors.ts";
 import { escapeControlCharacters } from "./paths.ts";
-import { parseVersion } from "./typescript/version.ts";
+import { parseVersion, WATCH_MIN_NODE_VERSION } from "./typescript/version.ts";
 
 const EXIT_CODE_ERROR = 1;
 const EXIT_CODE_INVALID_ARGUMENTS = 2;
@@ -36,7 +36,7 @@ export function printError(...messages: string[]): void {
  * Throws when the running Node.js is older than the watch-mode minimum.
  */
 export function assertWatchSupported(nodeVersion: string): void {
-	if (parseVersion(nodeVersion) < parseVersion(WATCH_MIN_NODE_VERSION)) {
+	if (parseVersion(nodeVersion) < WATCH_MIN_NODE_VERSION) {
 		throw new UserError(
 			`Refusing to watch input files: '--watch' requires Node.js 20.19 or newer, found ${nodeVersion}.`,
 		);

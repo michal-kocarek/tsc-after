@@ -66,6 +66,7 @@ export default defineConfig({
 		slowTestThreshold: 5_000,
 		strictTags: true,
 		testTimeout: 10_000,
+		unstubEnvs: true,
 		unstubGlobals: true,
 	},
 });
