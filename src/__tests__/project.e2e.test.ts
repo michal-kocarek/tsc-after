@@ -3,6 +3,7 @@ import { lstat, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { describe, it } from "vitest";
 
+import { isNodeErrorOf } from "../common/errors.ts";
 import { pathExists } from "./fs.ts";
 import {
 	createProject,
@@ -96,10 +97,7 @@ describe("e2e projects", () => {
 				retainedProjectDir !== undefined &&
 				(await lstat(retainedProjectDir)).isDirectory(),
 			retainedProjects,
-			setupFailed:
-				setupError instanceof Error &&
-				"code" in setupError &&
-				setupError.code === "ENOENT",
+			setupFailed: isNodeErrorOf(setupError, Error, "ENOENT"),
 		}).toStrictEqual({
 			retainedProjectIsDirectory: true,
 			retainedProjects: [expect.stringMatching(prefix)],

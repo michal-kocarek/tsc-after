@@ -8,12 +8,14 @@ import {
 } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 
+import { isNodeErrorOf } from "../common/errors.ts";
+
 export async function pathExists(filePath: string): Promise<boolean> {
 	try {
 		await lstat(filePath);
 		return true;
 	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+		if (isNodeErrorOf(error, Error, "ENOENT")) {
 			return false;
 		}
 
@@ -27,7 +29,7 @@ export async function readIfExists(
 	try {
 		return await readFile(filePath, "utf8");
 	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+		if (isNodeErrorOf(error, Error, "ENOENT")) {
 			return undefined;
 		}
 
