@@ -115,6 +115,9 @@ jobs:
           # Oldest supported TypeScript on oldest Node.js; keep in sync with peerDependencies.
           - typescript: 4.2.4
             node: 16.19.0
+          # Keep oldest-TypeScript watch coverage on the watch-compatible Node.js minimum.
+          - typescript: 4.2.4
+            node: 20.19.0
           # Stable TS7.1 adapter on the oldest Node.js supported by watch mode.
           - typescript: 7.1.2
             node: 20.19.0
