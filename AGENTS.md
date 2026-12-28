@@ -41,8 +41,12 @@
 `README.md` documents only _deviations_: what `tsc-after` refuses, doesn't support yet, or does beyond `tsc`.
 
 - Before writing about a behavior, ask whether `tsc` already behaves that way (output layout without `rootDir`, option prerequisites like `declarationDir` needing `declaration`, `noEmitOnError`, module resolution, TypeScript's own runtime requirements); if it does, it's no deviation, so leave it to TypeScript's docs.
-- Write each deviation once, in one short line, in the section it belongs to; link its open issue on that line.
+- Order Usage as a path from the first preview to advanced setups: one goal per heading, each with one example.
+- Write each deviation once, in one short line: refusals under Safety in Usage, everything else in the bold **Limitations** paragraph that ends Options.
+  Keep issue references in GitHub and `docs/`, so the README stays free of them.
 - Write for the common case (80/20): summarize what most users hit, and keep exact bounds and edge cases in [`DEVELOPMENT.md`](.github/DEVELOPMENT.md); rarer needs arrive as issues.
+- Keep Requirements readable at a glance, as most users run recent versions: one plain line each for TypeScript and Node.js, plus the link to the exact ranges.
+  Its rounding is deliberate: when support changes, update only the versions already shown, and record gaps, semver ranges, and per-version combinations in [`DEVELOPMENT.md`](.github/DEVELOPMENT.md#testing).
 - A delivered feature removes or narrows a deviation; it adds one only when it introduces a new refusal.
 
 ## Agent documentation

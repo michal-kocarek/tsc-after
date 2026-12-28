@@ -14,15 +14,14 @@
 Rename `src/foo.ts` to `src/foo/index.ts`, and `dist/foo.js` lives on forever.
 
 `tsc-after` reads your tsconfig, asks TypeScript which files `tsc` emits, and removes every other file in `outDir`, plus any directories left empty.
-It is tested against real `tsc` output on Linux, macOS, and Windows.
+It is [tested against real `tsc` output](./src/__tests__/emittedLayouts.e2e.test.ts) on [Linux, macOS, and Windows](./.github/workflows/ci.yaml).
 
-## Why not `rm -rf dist && tsc`?
+## Better than `rm -rf dist && tsc`
 
-- **No cleanup after a failed build in a one-shot command.** With `tsc && tsc-after`, cleanup runs only after `tsc` succeeds.
-- **No wiped `outDir`.** Existing outputs aren't deleted before the build, so dependent packages, dev servers, and IDE type checking can continue to find them.
-- **Allow incremental builds.** Keeping outputs between builds makes it practical to enable [`incremental`](https://www.typescriptlang.org/tsconfig/#incremental) in your tsconfig, so `tsc` can reuse work across compiler runs.
-  `composite` enables it too.
-- **Quiet file watchers.** IDEs, `node --watch`, nodemon, and test runners avoid a full delete-and-recreate cycle.
+- **Cleanup waits for a successful build.** With `tsc && tsc-after`, cleanup runs only after `tsc` succeeds.
+- **Outputs stay available.** Dependent packages, dev servers, and IDEs can keep reading `outDir` while you build.
+- **Builds can be incremental.** `tsc` can reuse work from the previous build, because its outputs are still there.
+- **File watchers stay calm.** They see only the files that changed, instead of a full delete and recreate.
 
 ## Install
 
@@ -30,51 +29,79 @@ It is tested against real `tsc` output on Linux, macOS, and Windows.
 npm install --save-dev tsc-after
 ```
 
-Release notes are in [`CHANGELOG.md`](./CHANGELOG.md).
-
 ## Usage
 
-In `package.json`, replace the clean-then-compile command:
+### Preview the cleanup
 
-```diff
-- rm -rf dist && tsc
-+ tsc && tsc-after
-```
-
-> **Important:** If another tool or a script also writes into `outDir` or `declarationDir`, `tsc-after` removes those files as stale, because `tsc` doesn't emit them.
-> Point such tools at another directory, or bring their files in with `--copy`.
-
-Try it first with `--dry`, which lists what would be removed without changing any files:
+Build your project, then list what `tsc-after` would remove:
 
 ```sh
+npx tsc
 npx tsc-after --dry
 ```
 
-More examples:
+Everything in `outDir` and `declarationDir` that `tsc` doesn't emit is listed, including files written there by other tools.
+If you need any of those files, write them to another directory or [copy them in](#copy-other-files).
 
-```sh
-# Clean up after a build that uses another tsconfig.
-tsc -p tsconfig.build.json && tsc-after -p tsconfig.build.json
+### Add it to your build
 
-# Remove stale outputs, then copy src/schema.json to outDir/schema.json.
-tsc && tsc-after --copy src/schema.json:schema.json
+When the list looks right, run `tsc-after` after `tsc` in `package.json`:
+
+```diff
+- "build": "rm -rf dist && tsc"
++ "build": "tsc && tsc-after"
 ```
 
-## Watch mode
+If you build with another tsconfig, pass it to both commands:
 
-Run the TypeScript compiler and cleanup companion together, for example with [`concurrently`](https://github.com/open-cli-tools/concurrently):
-
-```sh
-concurrently -k "tsc -w -p tsconfig.build.json" "tsc-after -w -p tsconfig.build.json"
+```json
+"build": "tsc -p tsconfig.build.json && tsc-after -p tsconfig.build.json"
 ```
 
-Use the same project and output options for both processes; `tsc-after` cannot see compiler-only command-line options.
+### Copy other files
 
-Watch mode holds back uncertain removals and retries on a best-effort basis, so some stale outputs may remain pending.
-It runs independently of the compiler and can clean during a failed build; running it without `tsc --watch` is unsupported ([#28](https://github.com/michal-kocarek/tsc-after/issues/28)).
-It keeps empty cleanup roots, and `--watch` cannot be combined with `--dry` ([#28](https://github.com/michal-kocarek/tsc-after/issues/28)).
-With TypeScript 7, extended-config changes take effect when another watched event starts a cycle ([#48](https://github.com/michal-kocarek/tsc-after/issues/48)).
-See [watch mode details](./docs/watch.md) for scheduling and safety limits.
+Use `--copy` for files that `tsc` doesn't emit, such as schemas or templates.
+This copies `src/schema.json` to `schema.json` in `outDir`:
+
+```json
+"build": "tsc && tsc-after --copy src/schema.json:schema.json"
+```
+
+### Clean up while you work
+
+Run `tsc-after --watch` next to `tsc --watch`, for example with [`concurrently`](https://github.com/open-cli-tools/concurrently):
+
+```json
+"dev": "concurrently -k \"tsc -w\" \"tsc-after -w\""
+```
+
+Give both commands the same `-p` and output options.
+See [watch mode details](./docs/watch.md) for how it decides when to remove a file.
+
+### Speed up repeated builds
+
+Turn on [`incremental`](https://www.typescriptlang.org/tsconfig/#incremental) in your tsconfig, so `tsc` reuses work from the previous build:
+
+```json
+{
+	"compilerOptions": {
+		"incremental": true
+	}
+}
+```
+
+`tsc-after` keeps the build info file that makes this work.
+
+### Safety
+
+`tsc-after` deletes files, so when something looks wrong, it stops before changing anything.
+It refuses to run when:
+
+- `outDir` is not set, or `noEmit` is enabled.
+- `outDir` or `declarationDir` contains your source files, is reached through a symbolic link, or is not inside the current working directory.
+- The tsconfig is missing or outside the current working directory.
+  Unlike `tsc`, it doesn't search parent directories.
+- `--copy` would read from outside the current working directory, write outside `outDir`, or go through a symbolic link.
 
 ## Options
 
@@ -90,29 +117,19 @@ See [watch mode details](./docs/watch.md) for scheduling and safety limits.
 - `--help`, `-h`: Print the help message.
 - `--version`: Print the version.
 
-**Note:** In tsconfig, `outFile` is rejected and `references` are not followed.
-
-## Safety
-
-`tsc-after` deletes files, so it is built to be predictable:
-
-- **Checked against `tsc`.** [Tests](./src/__tests__/emittedLayouts.e2e.test.ts) compile real projects and compare what `tsc-after` keeps with `tsc --listEmittedFiles`.
-- **Tested where you run it.** [CI](./.github/workflows/ci.yaml) tests representative combinations of Linux, macOS, Windows, and supported Node.js and TypeScript versions.
-- **Refuses rather than guesses.** It stops before changing any file when:
-  - `outDir` is not set, or `noEmit` is enabled.
-  - `outDir` or `declarationDir` is the current working directory or outside it, contains a source file of the project, or is reached through a symbolic link.
-  - A `--copy` source must be a regular file or directory inside the current working directory and must not overlap `outDir` or `declarationDir`; directory sources must not contain symbolic links, special entries, or entries on another device.
-  - A `--copy` destination leaves `outDir`, or would be written through a symbolic link.
-  - The `--project` path is outside the current working directory.
-  - `--project` is omitted and the current working directory has no `tsconfig.json`.
-    Unlike `tsc`, it doesn't search parent directories.
+**Limitations:** `outFile` is not supported.
+Project `references` are not followed for now, so run `tsc-after` for each project.
+Watch mode needs to run next to `tsc --watch`, but doesn't wait for a successful build, and may leave some stale files until a later change or a one-shot run.
 
 ## Requirements
 
-- Watch mode requires Node.js 20.19.0 or newer ([#28](https://github.com/michal-kocarek/tsc-after/issues/28)).
-- TypeScript 4.2.4–6.x: minimum Node.js 16.19.
-- TypeScript 7.1.2–7.x: Node.js `^20.19.0 || >=22.3.0`, for both one-shot and watch mode.
-- Some Node.js releases are unsupported; see the [exact compatibility ranges](./.github/DEVELOPMENT.md#testing).
+- TypeScript: 4.2.4 - 6.x, 7.1.2 - 7.x.
+- Node.js: 16.19 or later, however watch mode requires at least Node.js 20.19.
+  - See [exact compatibility ranges](./.github/DEVELOPMENT.md#testing), as some older versions might still not be supported.
+
+## Release notes
+
+See [`CHANGELOG.md`](./CHANGELOG.md).
 
 ## Contributing
 
