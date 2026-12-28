@@ -48,6 +48,7 @@
 		"lint": "eslint --max-warnings 0",
 		"lint:actions": "actionlint -ignore unexpected.key..cache-mode. -ignore 'specifying action \"\\$/\\.github/actions/prepare\" in invalid format because ref is missing'",
 		"lint:knip": "KNIP_DISABLE_RAW_TRANSFER=1 knip",
+		"lint:package": "publint --strict",
 		"lint:spelling": "cspell --quiet --color --dot .",
 		"prepare": "husky",
 		"release": "release-it",
