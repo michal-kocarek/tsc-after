@@ -1,0 +1,12 @@
+{
+	"extends": ["./tsconfig.json", "@tsconfig/node16/tsconfig.json"],
+	"compilerOptions": {
+		"noEmit": false,
+		"noEmitOnError": true,
+		"rootDir": "src",
+		// Error causes are supported since Node 16.9 but typed in ES2022.
+		"lib": ["es2021", "es2022.error"]
+	},
+	"include": ["src"],
+	"exclude": ["src/**/__tests__"]
+}

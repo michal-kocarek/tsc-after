@@ -40,17 +40,19 @@ A copy is up to date when its size matches and its modified time differs from th
 
 ## Building
 
-Run [**tsdown**](https://tsdown.dev) locally to build source files from `src/` into output files in `lib/`:
+Run `pnpm build` to compile source files from `src/` into `dist/` and clean stale outputs with the source CLI:
 
 ```shell
 pnpm build
 ```
 
-Add `--watch` to run the builder in a watch mode that continuously cleans and recreates `lib/` as you save files:
+Use TypeScript's watch mode to continuously emit files while you save changes:
 
 ```shell
-pnpm build --watch
+pnpm watch
 ```
+
+Watch mode does not clean stale outputs; run `pnpm build` afterward to clean them.
 
 ## Formatting
 
@@ -137,6 +139,7 @@ See the comments in `.github/workflows/ci.yaml` for the pairing rationale and th
 The `main branch required checks` ruleset requires `CI Gate` and `Conventional title`; `CI Gate` fails unless every job in its `needs` succeeds, so add each CI job that should block merging to its `needs` instead of listing it in the ruleset.
 Repository admins and deploy keys can bypass both checks on PRs and direct pushes, so use the bypass only when the checks cannot run.
 The non-required `Codecov` job runs after `CI Gate`, including on failure, and needs no change when gated jobs are added.
+Its bundle analysis reports the sizes of files in `dist/`.
 To reproduce a matrix entry locally, run both test suites through the TypeScript version helper:
 
 ```shell

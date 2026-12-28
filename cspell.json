@@ -57,6 +57,7 @@
 		"tsbroom",
 		"tsclean",
 		"tscrub",
+		"tsfile",
 		"tsprune",
 		"tsweep",
 		"typemon",
