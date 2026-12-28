@@ -51,7 +51,7 @@ const selectedNodeVersion =
 const isWatchUnsupported =
 	parseVersion(selectedNodeVersion) < WATCH_MIN_NODE_VERSION;
 
-describe("watch", { concurrent: false }, () => {
+describe("watch", () => {
 	it.runIf(isWatchUnsupported)(
 		"refuses watch mode on Node.js below 20.19",
 		async ({ expect }) => {
@@ -395,7 +395,7 @@ describe("watch", { concurrent: false }, () => {
 		},
 	);
 
-	describe("nested copy directory", { concurrent: false }, () => {
+	describe("nested copy directory", () => {
 		const COPY_ARGS = ["--copy", "public:assets"] as const;
 
 		async function setup(

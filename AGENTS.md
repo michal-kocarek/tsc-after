@@ -95,7 +95,8 @@ Before naming something new, check for an existing term in `pnpm typecheck --hel
 - Tests fail on any console output (`console-fail-test`).
   To test printed output, spy on the console method and capture it: `using log = vi.spyOn(console, "log").mockReturnValue();`.
 - Test files are isolated (own modules and globals); tests within a file run concurrently (`sequence.concurrent`).
-  Make a block sequential with `describe(name, { concurrent: false }, …)`.
+  Use `describe(name, { concurrent: false }, …)` for tests using state or APIs that are not safe to overlap, including shared mutable state, process-wide state or environment, fake timers, or mocks/spies vulnerable to resets or restoration.
+  Keep the opt-out even when the block currently has only one test.
 - Keep spies on shared APIs synchronous: an `await` while installed can expose the mock to concurrent tests or let another test restore it.
   Put asynchronous spy tests in a separate file with sequential tests.
 - Keep platform-specific scenarios in separate tests using `it.skipIf`; keep platform-independent checks runnable everywhere.
