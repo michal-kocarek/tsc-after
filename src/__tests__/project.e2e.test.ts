@@ -30,10 +30,8 @@ describe("e2e projects", () => {
 			join(firstProjectDir, SOURCE_FILE),
 			"modified fixture copy",
 		);
-		const [firstProjectExists, secondProjectExists] = await Promise.all([
-			pathExists(firstProjectDir),
-			pathExists(secondProjectDir),
-		]);
+		const firstProjectExists = await pathExists(firstProjectDir);
+		const secondProjectExists = await pathExists(secondProjectDir);
 
 		expect({
 			firstProjectContents: await readFile(

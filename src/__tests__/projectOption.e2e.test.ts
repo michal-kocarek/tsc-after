@@ -107,10 +107,10 @@ describe("--project option", () => {
 			const compilation = await runTsc(["--project", projectArg], {
 				cwd: projectDir,
 			});
-			const outputsExistBeforeCleanup = await Promise.all([
-				pathExists(staleOutputPath),
-				pathExists(retainedOutputPath),
-			]);
+			const outputsExistBeforeCleanup = [
+				await pathExists(staleOutputPath),
+				await pathExists(retainedOutputPath),
+			];
 			await rm(sourcePath);
 			const cleanup = await runTscAfter(["--project", projectArg], {
 				cwd: projectDir,
@@ -142,9 +142,7 @@ describe("--project option", () => {
 		"refuses missing --project path $project without changing project files",
 		async ({ project }, { expect, task }) => {
 			const projectDir = await createProject(task);
-			await Promise.all(
-				project === "empty-project" ? [mkdir(join(projectDir, project))] : [],
-			);
+			await createEmptyProjectDir(projectDir, project);
 			const staleOutputPath = join(projectDir, "dist/stale.js");
 			await mkdir(dirname(staleOutputPath), { recursive: true });
 			await writeFile(staleOutputPath, "keep stale output\n");
@@ -266,3 +264,12 @@ describe("--project option", () => {
 		},
 	);
 });
+
+async function createEmptyProjectDir(
+	projectDir: string,
+	project: string,
+): Promise<void> {
+	if (project === "empty-project") {
+		await mkdir(join(projectDir, project));
+	}
+}

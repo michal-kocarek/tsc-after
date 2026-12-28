@@ -123,18 +123,18 @@ export async function createWatches(
 
 	let closing: Promise<void> | undefined;
 	const close = () => {
-		closing ??= Promise.all(
+		closing ??= Promise.allSettled(
 			watchers.map(({ watcher }) => watcher.close()),
-		).then(() => undefined);
+		).then((results) => {
+			const failure = results.find((result) => result.status === "rejected");
+			if (failure?.status === "rejected") {
+				throw failure.reason;
+			}
+		});
 		return closing;
 	};
 
-	try {
-		await Promise.all(watchers.map(({ ready }) => ready));
-	} catch (error) {
-		await close();
-		throw error;
-	}
+	await Promise.all(watchers.map(({ ready }) => ready));
 
 	if (!inventoriesEqual(snapshot, watchedInventory(watchers, snapshot))) {
 		handlers.onChange();
@@ -165,7 +165,20 @@ export async function replaceWatches(
 	if (!inventoriesEqual(before, takeInventory(current.targets))) {
 		handlers.onChange();
 	}
-	await current.close();
+	try {
+		await current.close();
+	} catch (error) {
+		try {
+			await replacement.close();
+		} catch (replacementError) {
+			throw new AggregateError(
+				[error, replacementError],
+				"Failed to close current and replacement watchers.",
+				{ cause: replacementError },
+			);
+		}
+		throw error;
+	}
 	return replacement;
 }
 

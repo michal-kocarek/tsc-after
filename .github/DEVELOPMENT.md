@@ -95,6 +95,7 @@ Note that you'll need to run `pnpm build` before `pnpm lint` so that lint rules 
 ## Testing
 
 [Vitest](https://vitest.dev) is used for tests.
+Await small independent test operations sequentially for readability; use `Promise.all` when concurrency materially helps, such as with large collections or resource teardown that must attempt every close.
 Run the unit and end-to-end projects directly with the default Node runtime:
 
 ```shell

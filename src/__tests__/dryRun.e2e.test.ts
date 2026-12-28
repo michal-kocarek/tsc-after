@@ -99,15 +99,16 @@ describe("dry run and cleanup output", () => {
 		await expect(readTree(projectDir)).resolves.toStrictEqual(
 			treeBeforeCleanup,
 		);
-		await expect(
-			Promise.all([
-				pathExists(emptyDir),
-				pathExists(join(projectDir, "dist/old/nested")),
-				pathExists(join(projectDir, "dist/old")),
-				pathExists(nestedStaleFile),
-				pathExists(staleFile),
-			]),
-		).resolves.toStrictEqual([true, true, true, true, true]);
+
+		for (const path of [
+			emptyDir,
+			join(projectDir, "dist/old/nested"),
+			join(projectDir, "dist/old"),
+			nestedStaleFile,
+			staleFile,
+		]) {
+			await expect(pathExists(path)).resolves.toBe(true);
+		}
 	});
 
 	it("reports when a dry run has nothing to remove", async ({

@@ -35,7 +35,10 @@ import {
 	type PreparedCycle,
 } from "./watchController.ts";
 
-const SHUTDOWN_SIGNALS = ["SIGINT", "SIGTERM"] as const;
+const SHUTDOWN_SIGNALS = [
+	"SIGINT",
+	"SIGTERM",
+] as const satisfies NodeJS.Signals[];
 
 type Verdict = CleanupPlan[number]["verdicts"][number];
 
@@ -204,6 +207,7 @@ export async function watchAction(args: ParsedCliArgs): Promise<void> {
 		cycle: { prepare },
 		verbose,
 	});
+	let shutdownSignal: (typeof SHUTDOWN_SIGNALS)[number] | undefined;
 
 	async function closeResources(): Promise<void> {
 		try {
@@ -216,9 +220,9 @@ export async function watchAction(args: ParsedCliArgs): Promise<void> {
 	const shutdownHandlers = SHUTDOWN_SIGNALS.map((signal) => {
 		const handler = () => {
 			removeShutdownHandlers();
-			void controller.stop().finally(() => {
-				process.kill(process.pid, signal);
-			});
+			shutdownSignal = signal;
+			// `done` carries shutdown failures to the session awaiting it below.
+			controller.stop().catch(() => undefined);
 		};
 		return { handler, signal };
 	});
@@ -234,6 +238,9 @@ export async function watchAction(args: ParsedCliArgs): Promise<void> {
 	controller.start();
 	try {
 		await controller.done;
+		if (shutdownSignal !== undefined) {
+			process.kill(process.pid, shutdownSignal);
+		}
 	} finally {
 		removeShutdownHandlers();
 	}

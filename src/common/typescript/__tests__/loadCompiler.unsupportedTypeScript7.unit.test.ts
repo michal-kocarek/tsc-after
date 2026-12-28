@@ -24,10 +24,8 @@ describe("unsupported TypeScript 7 versions before 7.1.2", () => {
 			mockedTypeScript.version = version;
 			vi.resetModules();
 
-			const [{ loadCompiler }, { UserError }] = await Promise.all([
-				import("../loadCompiler.ts"),
-				import("../../errors.ts"),
-			]);
+			const { loadCompiler } = await import("../loadCompiler.ts");
+			const { UserError } = await import("../../errors.ts");
 			const result = loadCompiler();
 
 			await expect(result).rejects.toBeInstanceOf(UserError);

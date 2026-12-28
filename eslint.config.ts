@@ -104,6 +104,10 @@ export default defineConfig(
 			],
 			"@typescript-eslint/consistent-type-imports": "error",
 			"@typescript-eslint/default-param-last": "error",
+			"@typescript-eslint/no-floating-promises": [
+				"error",
+				{ ignoreVoid: false },
+			],
 			"@typescript-eslint/strict-boolean-expressions": "error",
 			"@typescript-eslint/switch-exhaustiveness-check": "error",
 			eqeqeq: "error",

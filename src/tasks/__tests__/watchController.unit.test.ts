@@ -608,6 +608,26 @@ describe(createWatchController, { concurrent: false }, () => {
 		expect(prepare).toHaveBeenCalledTimes(1);
 	});
 
+	it("rejects the session when closing its resources fails", async ({
+		expect,
+	}) => {
+		const closeError = new Error("watcher close failed");
+		const { controller } = createHarness({
+			close: () => Promise.reject(closeError),
+		});
+		const done = controller.done.then(
+			() => ({ status: "resolved" as const }),
+			(reason: unknown) => ({ reason, status: "rejected" as const }),
+		);
+
+		await expect(controller.stop()).rejects.toBe(closeError);
+
+		await expect(done).resolves.toStrictEqual({
+			reason: closeError,
+			status: "rejected",
+		});
+	});
+
 	it("does not apply a plan that was in flight when stop began", async ({
 		expect,
 	}) => {
@@ -632,6 +652,7 @@ describe(createWatchController, { concurrent: false }, () => {
 
 interface HarnessOptions {
 	applied?: () => AppliedCycle;
+	close?: () => Promise<void>;
 	prepare?: (
 		cycleStartedAt: number,
 		controller: WatchController,
@@ -664,11 +685,12 @@ function createGate() {
 
 function createHarness({
 	applied = () => createApplied(),
+	close: closeImpl = () => Promise.resolve(),
 	prepare: prepareImpl,
 	verbose = false,
 }: HarnessOptions = {}) {
 	const apply = vi.fn<() => AppliedCycle>(applied);
-	const close = vi.fn<() => Promise<void>>(() => Promise.resolve());
+	const close = vi.fn<() => Promise<void>>(closeImpl);
 	const prepare = vi.fn<(cycleStartedAt: number) => Promise<PreparedCycle>>(
 		(cycleStartedAt) =>
 			prepareImpl === undefined

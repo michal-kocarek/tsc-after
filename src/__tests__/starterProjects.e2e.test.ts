@@ -138,15 +138,13 @@ describe.each(starterProjects)("starter project $name", (starterProject) => {
 									expect(await pathExists(join(projectDir, "dist/utils"))).toBe(
 										false,
 									);
-									await expect(
-										Promise.all(
-											starterProject.expectedStaleFiles.map((file) =>
-												pathExists(join(projectDir, file)),
-											),
-										),
-									).resolves.toStrictEqual(
-										starterProject.expectedStaleFiles.map(() => false),
-									);
+
+									for (const file of starterProject.expectedStaleFiles) {
+										await expect(
+											pathExists(join(projectDir, file)),
+										).resolves.toBe(false);
+									}
+
 									expect(treeOutsideOutDir(treeAfterCleanup)).toStrictEqual(
 										treeOutsideOutDir(treeBeforeCleanup),
 									);
@@ -176,11 +174,13 @@ async function existingNodeLtsDependencies(
 		return [];
 	}
 
-	return Promise.all(
-		nodeLtsDependencies.map((packageName) =>
-			pathExists(join(projectDir, "node_modules", packageName)),
-		),
-	);
+	const existingDependencies: boolean[] = [];
+	for (const packageName of nodeLtsDependencies) {
+		existingDependencies.push(
+			await pathExists(join(projectDir, "node_modules", packageName)),
+		);
+	}
+	return existingDependencies;
 }
 
 async function linkNodeLtsDependenciesIfNeeded(

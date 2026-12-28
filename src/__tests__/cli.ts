@@ -26,7 +26,6 @@ const WAIT_FOR_LINE_TIMEOUT_MS = 15_000;
 // `[hh:mm:ss AM] ` on a terminal, `hh:mm:ss AM - ` otherwise; `\s` covers the narrow no-break space newer ICU emits.
 const STATUS_TIMESTAMP =
 	/^(?:\[\d{1,2}:\d{2}:\d{2}\s[AP]M\] |\d{1,2}:\d{2}:\d{2}\s[AP]M - )/v;
-// cspell:ignore TSFILE
 const TS_EMITTED_FILE_PREFIX = "TSFILE:";
 const STACK_TRACE_MARKER = "    at ";
 

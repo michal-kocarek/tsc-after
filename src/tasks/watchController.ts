@@ -109,7 +109,9 @@ export function createWatchController({
 
 		timer = setTimeout(
 			() => {
-				void runCycle();
+				runCycle().catch((error: unknown) => {
+					rejectDone(error);
+				});
 			},
 			Math.max(0, Math.max(dueAt, throttleUntil) - Date.now()),
 		);
@@ -282,8 +284,10 @@ export function createWatchController({
 			timer = undefined;
 			try {
 				await close();
-			} finally {
 				resolveDone();
+			} catch (error) {
+				rejectDone(error);
+				throw error;
 			}
 		})();
 		return stopping;

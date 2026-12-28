@@ -505,11 +505,10 @@ describe("emitted output layouts", () => {
 
 			expect(emittedFiles.length).toBeGreaterThan(0);
 
-			const sourceContents = await Promise.all(
-				Object.keys(layout.sourceFiles).map((fileName) =>
-					readFile(join(projectDir, fileName), "utf8"),
-				),
-			);
+			const sourceContents: string[] = [];
+			for (const fileName of Object.keys(layout.sourceFiles)) {
+				sourceContents.push(await readFile(join(projectDir, fileName), "utf8"));
+			}
 			const configContents = await readFile(
 				join(projectDir, "tsconfig.json"),
 				"utf8",
@@ -556,13 +555,14 @@ describe("emitted output layouts", () => {
 				).toBe(mode === "dry");
 			}
 
-			expect(
-				await Promise.all(
-					Object.keys(layout.sourceFiles).map((fileName) =>
-						readFile(join(projectDir, fileName), "utf8"),
-					),
-				),
-			).toStrictEqual(sourceContents);
+			const sourceContentsAfterCleanup: string[] = [];
+			for (const fileName of Object.keys(layout.sourceFiles)) {
+				sourceContentsAfterCleanup.push(
+					await readFile(join(projectDir, fileName), "utf8"),
+				);
+			}
+
+			expect(sourceContentsAfterCleanup).toStrictEqual(sourceContents);
 			expect(await readFile(join(projectDir, "tsconfig.json"), "utf8")).toBe(
 				configContents,
 			);

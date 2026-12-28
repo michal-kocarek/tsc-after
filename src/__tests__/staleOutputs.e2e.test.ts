@@ -13,6 +13,11 @@ import { CLEAN_MODES, runTsc, runTscAfter, withCleanModes } from "./cli.ts";
 import { pathExists, toPlatformSep, writeJson } from "./fs.ts";
 import { createProject, ISOLATED_COMPILER_OPTIONS } from "./project.ts";
 
+const WATCH_OPTIONS_CONFIG_LOCATIONS = [
+	{ configLocation: "root" },
+	{ configLocation: "inherited" },
+] as const;
+
 describe("stale outputs", () => {
 	it("retains emitted JavaScript, declarations, and maps", async ({
 		expect,
@@ -36,19 +41,24 @@ describe("stale outputs", () => {
 			"index.d.ts",
 			"index.d.ts.map",
 		];
-		const contents = await Promise.all(
-			outputs.map((file) => readFile(join(projectDir, "dist", file), "utf8")),
-		);
+		const contents: string[] = [];
+		for (const file of outputs) {
+			contents.push(await readFile(join(projectDir, "dist", file), "utf8"));
+		}
 		await writeFile(join(projectDir, "dist/stale.js"), "stale");
 
 		const cleanup = await runTscAfter([], { cwd: projectDir });
 
 		expect(cleanup.exitCode).toBe(0);
-		await expect(
-			Promise.all(
-				outputs.map((file) => readFile(join(projectDir, "dist", file), "utf8")),
-			),
-		).resolves.toStrictEqual(contents);
+
+		const contentsAfterCleanup: string[] = [];
+		for (const file of outputs) {
+			contentsAfterCleanup.push(
+				await readFile(join(projectDir, "dist", file), "utf8"),
+			);
+		}
+
+		expect(contentsAfterCleanup).toStrictEqual(contents);
 		await expect(pathExists(join(projectDir, "dist/stale.js"))).resolves.toBe(
 			false,
 		);
@@ -73,18 +83,23 @@ describe("stale outputs", () => {
 			join(projectDir, "dist/index.js"),
 			join(projectDir, "types/index.d.ts"),
 		];
-		const contents = await Promise.all(
-			outputs.map((file) => readFile(file, "utf8")),
-		);
+		const contents: string[] = [];
+		for (const file of outputs) {
+			contents.push(await readFile(file, "utf8"));
+		}
 		await writeFile(join(projectDir, "dist/stale.js"), "stale");
 		await writeFile(join(projectDir, "types/stale.d.ts"), "stale");
 
 		const cleanup = await runTscAfter([], { cwd: projectDir });
 
 		expect(cleanup.exitCode).toBe(0);
-		await expect(
-			Promise.all(outputs.map((file) => readFile(file, "utf8"))),
-		).resolves.toStrictEqual(contents);
+
+		const contentsAfterCleanup: string[] = [];
+		for (const file of outputs) {
+			contentsAfterCleanup.push(await readFile(file, "utf8"));
+		}
+
+		expect(contentsAfterCleanup).toStrictEqual(contents);
 		await expect(pathExists(join(projectDir, "dist/stale.js"))).resolves.toBe(
 			false,
 		);
@@ -93,12 +108,7 @@ describe("stale outputs", () => {
 		).resolves.toBe(false);
 	});
 
-	it.for(
-		withCleanModes([
-			{ configLocation: "root" },
-			{ configLocation: "inherited" },
-		]),
-	)(
+	it.for(withCleanModes(WATCH_OPTIONS_CONFIG_LOCATIONS))(
 		"cleans outputs when watchOptions are in the $configLocation config ($mode)",
 		async ({ args, configLocation, mode }, { expect, task }) => {
 			const projectDir = await createProject(task);
@@ -111,15 +121,10 @@ describe("stale outputs", () => {
 				compilerOptions,
 				watchOptions: { watchFile: "useFsEvents" },
 			};
-			await Promise.all(
-				configLocation === "root"
-					? [writeJson(projectDir, "tsconfig.json", configWithWatchOptions)]
-					: [
-							writeJson(projectDir, "base.json", configWithWatchOptions),
-							writeJson(projectDir, "tsconfig.json", {
-								extends: "./base.json",
-							}),
-						],
+			await writeWatchOptionsConfig(
+				projectDir,
+				configLocation,
+				configWithWatchOptions,
 			);
 
 			const compilation = await runTsc([], { cwd: projectDir });
@@ -160,10 +165,10 @@ describe("stale outputs", () => {
 		const retainedOutput = join(projectDir, "dist/index.js");
 
 		const compilation = await runTsc([], { cwd: projectDir });
-		const outputsExistBeforeCleanup = await Promise.all([
-			pathExists(staleOutput),
-			pathExists(retainedOutput),
-		]);
+		const outputsExistBeforeCleanup = [
+			await pathExists(staleOutput),
+			await pathExists(retainedOutput),
+		];
 
 		const retainedSourceContents = await readFile(retainedSourceFile, "utf8");
 		const retainedOutputContents = await readFile(retainedOutput, "utf8");
@@ -267,13 +272,13 @@ describe("stale outputs", () => {
 			cwd: projectDir,
 		});
 
+		const linksAreKept: boolean[] = [];
+		for (const link of links) {
+			linksAreKept.push((await lstat(join(projectDir, link))).isSymbolicLink());
+		}
 		const cleanupState = {
 			exitCode: cleanup.exitCode,
-			linksAreKept: await Promise.all(
-				links.map(async (link) =>
-					(await lstat(join(projectDir, link))).isSymbolicLink(),
-				),
-			),
+			linksAreKept,
 			linkTargetFileExists: await pathExists(linkTargetFile),
 			staleOutputExists: await pathExists(staleOutput),
 			stderr: cleanup.stderr,
@@ -341,3 +346,16 @@ describe("stale outputs", () => {
 		},
 	);
 });
+
+async function writeWatchOptionsConfig(
+	projectDir: string,
+	configLocation: (typeof WATCH_OPTIONS_CONFIG_LOCATIONS)[number]["configLocation"],
+	config: unknown,
+): Promise<void> {
+	if (configLocation === "root") {
+		await writeJson(projectDir, "tsconfig.json", config);
+	} else {
+		await writeJson(projectDir, "base.json", config);
+		await writeJson(projectDir, "tsconfig.json", { extends: "./base.json" });
+	}
+}

@@ -22,6 +22,111 @@ vi.mock(import("chokidar"), async (importOriginal) => ({
 }));
 
 describe(watchAction, { concurrent: false }, () => {
+	it("reports a watcher close failure instead of re-raising the shutdown signal", async ({
+		expect,
+		task,
+	}) => {
+		const watchers: TestWatcher[] = [];
+		mockedWatch.mockImplementation((paths) => {
+			const watcher = new TestWatcher(
+				typeof paths === "string" ? [paths] : paths,
+			);
+			watchers.push(watcher);
+			return watcher;
+		});
+		const originalCwd = process.cwd();
+		const originalExitCode = process.exitCode;
+		const log = vi.spyOn(console, "log").mockReturnValue();
+		vi.spyOn(console, "error").mockReturnValue();
+		const kill = vi.spyOn(process, "kill").mockReturnValue(true);
+		let completion: Promise<unknown> | undefined;
+		try {
+			const projectDir = await createProject(task);
+			process.chdir(projectDir);
+			const closeError = new Error("watcher close failed");
+			completion = watchAction(parseArgs(["--watch"])).then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+			await vi.waitFor(() => {
+				expect(log).toHaveBeenCalledWith(
+					expect.stringContaining("Watching for file changes."),
+				);
+			});
+			const watcher = watchers[0];
+			if (watcher === undefined) {
+				throw new Error("Expected Chokidar to start a watcher.");
+			}
+			watcher.closeError = closeError;
+			process.emit("SIGINT");
+
+			await expect(completion).resolves.toBe(closeError);
+			expect(kill).not.toHaveBeenCalled();
+
+			completion = undefined;
+		} finally {
+			if (completion !== undefined) {
+				process.emit("SIGINT");
+				await completion;
+			}
+			process.chdir(originalCwd);
+			process.exitCode = originalExitCode;
+		}
+	});
+
+	it("propagates a process.kill failure from shutdown", async ({
+		expect,
+		task,
+	}) => {
+		const watchers: TestWatcher[] = [];
+		mockedWatch.mockImplementation((paths) => {
+			const watcher = new TestWatcher(
+				typeof paths === "string" ? [paths] : paths,
+			);
+			watchers.push(watcher);
+			return watcher;
+		});
+		const originalCwd = process.cwd();
+		const originalExitCode = process.exitCode;
+		const log = vi.spyOn(console, "log").mockReturnValue();
+		vi.spyOn(console, "error").mockReturnValue();
+		const killError = new Error("signal re-send failed");
+		const kill = vi.spyOn(process, "kill").mockImplementation(() => {
+			throw killError;
+		});
+		let completion: Promise<unknown> | undefined;
+		try {
+			const projectDir = await createProject(task);
+			process.chdir(projectDir);
+			completion = watchAction(parseArgs(["--watch"])).then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+			await vi.waitFor(() => {
+				expect(log).toHaveBeenCalledWith(
+					expect.stringContaining("Watching for file changes."),
+				);
+			});
+			const watcher = watchers[0];
+			if (watcher === undefined) {
+				throw new Error("Expected Chokidar to start a watcher.");
+			}
+			process.emit("SIGINT");
+
+			await expect(completion).resolves.toBe(killError);
+			expect(kill).toHaveBeenCalledWith(process.pid, "SIGINT");
+
+			completion = undefined;
+		} finally {
+			if (completion !== undefined) {
+				process.emit("SIGINT");
+				await completion;
+			}
+			process.chdir(originalCwd);
+			process.exitCode = originalExitCode;
+		}
+	});
+
 	it("rebuilds watches after a watcher error and responds to a later change", async ({
 		expect,
 		task,
@@ -124,6 +229,7 @@ describe(watchAction, { concurrent: false }, () => {
 });
 
 class TestWatcher extends FSWatcher {
+	closeError: Error | undefined;
 	isClosed = false;
 	private readonly paths: string[];
 
@@ -135,6 +241,9 @@ class TestWatcher extends FSWatcher {
 
 	override close(): Promise<void> {
 		this.isClosed = true;
+		if (this.closeError !== undefined) {
+			return Promise.reject(this.closeError);
+		}
 		return Promise.resolve();
 	}
 

@@ -376,9 +376,7 @@ describe("outDir safety", () => {
 			const cwd = join(projectDir, cwdDir);
 			const targetDir = join(cwd, targetDirPath);
 			await mkdir(cwd, { recursive: true });
-			await Promise.all(
-				targetExists ? [mkdir(targetDir, { recursive: true })] : [],
-			);
+			await createTargetDir(targetDir, targetExists);
 			for (const file of sourceFiles) {
 				const filePath = join(projectDir, file);
 				await mkdir(dirname(filePath), { recursive: true });
@@ -854,3 +852,12 @@ describe("outDir safety", () => {
 		},
 	);
 });
+
+async function createTargetDir(
+	targetDir: string,
+	targetExists: boolean,
+): Promise<void> {
+	if (targetExists) {
+		await mkdir(targetDir, { recursive: true });
+	}
+}

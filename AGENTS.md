@@ -71,7 +71,7 @@ Before naming something new, check for an existing term in `pnpm typecheck --hel
 - Run package scripts as `pnpm <script>`.
 - Before finishing, fix the files you changed: run `pnpm format:files <files>`, then `pnpm lint --fix <files>`, review the diff, and resolve any remaining ESLint errors.
   `pnpm format` and `pnpm lint --fix` apply to the whole repository.
-- Pre-commit checks spelling in staged files; run `pnpm lint:spelling` for the full repository or whenever useful, and add project-specific words to `cspell.json`.
+- Pre-commit checks spelling in staged files; run `pnpm lint:spelling` for the full repository or whenever useful, and add project-specific words to `cspell.json` rather than inline spelling ignores.
 - Try to write Markdown with one sentence per line; `prettier-plugin-sentences-per-line` reformats it anyway.
 - Run knip only through `pnpm lint:knip`; running it directly crashes.
 
@@ -81,6 +81,7 @@ Before naming something new, check for an existing term in `pnpm typecheck --hel
 - For CI failure triage, follow [Diagnosing CI failures](.github/DEVELOPMENT.md#diagnosing-ci-failures).
 - Run `pnpm typecheck` when validating code changes; `pnpm build` uses tsdown and does not typecheck.
 - Tests use Vitest and live in `__tests__` next to the code: `*.unit.test.ts` for unit tests, `*.e2e.test.ts` for end-to-end tests.
+- For test promise handling, follow [the testing guidance](.github/DEVELOPMENT.md#testing).
 - Specify test timeouts using Vitest's options object: `it(name, { timeout }, fn)`.
 - When running or writing E2E tests, including work outside `src/__tests__/`, follow [`src/__tests__/AGENTS.md`](src/__tests__/AGENTS.md).
 - Use `expect` from the test context (`it("...", ({ expect }) => { ... })`), not the global one.
