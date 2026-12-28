@@ -3,7 +3,6 @@ import path from "node:path";
 
 import type { Project } from "./project.ts";
 
-import { WATCH_CONFIRM_DELAY_MS, WATCH_MTIME_MARGIN_MS } from "./constants.ts";
 import { assertUnreachable, isNodeErrorOf, UserError } from "./errors.ts";
 import {
 	classifyDirEntry,
@@ -24,31 +23,17 @@ export interface CleanupRoot {
 	relativePath: string;
 }
 
-export interface PendingRemoval {
-	firstPlannedAt: number;
-	mtimeMs: number;
-	size: number;
-}
+export type WatchCleanupHoldBackReason =
+	"awaiting confirmation" | "recently modified" | "source file changed";
 
 export interface WatchCleanupOptions {
-	/** `Date.now()` at the cycle's start, taken by the controller. */
-	cycleStartedAt: number;
-	/** Files that could produce the output; extra candidates only keep more. */
-	getSourceCandidatePaths: (
-		outputPath: string,
+	holdBackRemoval: (
+		verdict: { path: string; type: "removeDir" | "removeFile" },
 		root: CleanupRoot,
-	) => readonly string[];
-
-	/**
-	 * Keyed by `normalizePathForComparison`; owned by the controller across
-	 * cycles and mutated by `applyCleanup`.
-	 */
-	pendingRemovals: Map<string, PendingRemoval>;
+	) => undefined | { reason: WatchCleanupHoldBackReason; retryAt: number };
+	reconcilePendingRemovals: (plannedRemovalPaths: readonly string[]) => void;
 	useCaseSensitiveFileNames: boolean;
 }
-
-type HoldBackReason =
-	"awaiting confirmation" | "recently modified" | "source file changed";
 
 interface RootCleanup {
 	root: CleanupRoot;
@@ -66,8 +51,13 @@ type SkipReason =
 	| "unknown file type";
 
 type Verdict =
-	| { path: string; reason: HoldBackReason; retryAt: number; type: "heldBack" }
 	| { path: string; reason: SkipReason; type: "skipped" }
+	| {
+			path: string;
+			reason: WatchCleanupHoldBackReason;
+			retryAt: number;
+			type: "heldBack";
+	  }
 	| { path: string; type: "removeDir" }
 	| { path: string; type: "removeFile" };
 
@@ -196,10 +186,16 @@ export function applyCleanup(
 					];
 				}
 				if (verdict.type === "removeDir" || verdict.type === "removeFile") {
-					const heldBack = holdBackRemoval(verdict, root, watch);
-					if (heldBack !== undefined) {
-						keptPaths.push(heldBack.path);
-						return [heldBack];
+					const holdBackDecision = watch.holdBackRemoval(verdict, root);
+					if (holdBackDecision !== undefined) {
+						keptPaths.push(verdict.path);
+						return [
+							{
+								...holdBackDecision,
+								path: verdict.path,
+								type: "heldBack",
+							},
+						];
 					}
 				}
 			}
@@ -208,23 +204,13 @@ export function applyCleanup(
 	}));
 
 	if (watch !== undefined) {
-		const plannedKeys = new Set(
+		watch.reconcilePendingRemovals(
 			plan.flatMap(({ verdicts }) =>
 				verdicts
 					.filter(({ type }) => type === "removeDir" || type === "removeFile")
-					.map(({ path: verdictPath }) =>
-						normalizePathForComparison(
-							verdictPath,
-							watch.useCaseSensitiveFileNames,
-						),
-					),
+					.map(({ path: verdictPath }) => verdictPath),
 			),
 		);
-		for (const key of watch.pendingRemovals.keys()) {
-			if (!plannedKeys.has(key)) {
-				watch.pendingRemovals.delete(key);
-			}
-		}
 	}
 
 	return result;
@@ -304,82 +290,6 @@ export function resolveCleanupRoots(
 			root.name === "outDir" ||
 			!isPathInside(outDir, root.path, useCaseSensitiveFileNames),
 	);
-}
-
-/**
- * Checks one planned removal right before it happens, in the order of the
- * confirmation delay, the freshness guard, and the source check (files only).
- * Returns the hold-back, or `undefined` once the removal may proceed.
- */
-function holdBackRemoval(
-	verdict: { path: string; type: "removeDir" | "removeFile" },
-	root: CleanupRoot,
-	{
-		cycleStartedAt,
-		getSourceCandidatePaths,
-		pendingRemovals,
-		useCaseSensitiveFileNames,
-	}: WatchCleanupOptions,
-): Extract<Verdict, { type: "heldBack" }> | undefined {
-	const stat = fs.lstatSync(verdict.path);
-	const key = normalizePathForComparison(
-		verdict.path,
-		useCaseSensitiveFileNames,
-	);
-	const heldBack = (
-		reason: HoldBackReason,
-		retryAt: number,
-	): Extract<Verdict, { type: "heldBack" }> => ({
-		path: verdict.path,
-		reason,
-		retryAt,
-		type: "heldBack",
-	});
-
-	const entry = pendingRemovals.get(key);
-	if (entry?.mtimeMs !== stat.mtimeMs || entry.size !== stat.size) {
-		pendingRemovals.set(key, {
-			firstPlannedAt: cycleStartedAt,
-			mtimeMs: stat.mtimeMs,
-			size: stat.size,
-		});
-		return heldBack(
-			"awaiting confirmation",
-			cycleStartedAt + WATCH_CONFIRM_DELAY_MS,
-		);
-	}
-	if (entry.firstPlannedAt > cycleStartedAt - WATCH_CONFIRM_DELAY_MS) {
-		return heldBack(
-			"awaiting confirmation",
-			entry.firstPlannedAt + WATCH_CONFIRM_DELAY_MS,
-		);
-	}
-
-	if (stat.mtimeMs >= cycleStartedAt - WATCH_MTIME_MARGIN_MS) {
-		return heldBack(
-			"recently modified",
-			stat.mtimeMs + WATCH_MTIME_MARGIN_MS + 1,
-		);
-	}
-
-	if (verdict.type === "removeFile") {
-		for (const candidatePath of getSourceCandidatePaths(verdict.path, root)) {
-			const candidateStat = lstatIfExists(candidatePath);
-			if (
-				candidateStat !== undefined &&
-				candidateStat.ctimeMs >= entry.firstPlannedAt - WATCH_MTIME_MARGIN_MS
-			) {
-				entry.firstPlannedAt = cycleStartedAt;
-				return heldBack(
-					"source file changed",
-					cycleStartedAt + WATCH_CONFIRM_DELAY_MS,
-				);
-			}
-		}
-	}
-
-	pendingRemovals.delete(key);
-	return undefined;
 }
 
 function notADirectoryError(root: CleanupRoot, componentPath: string): string {

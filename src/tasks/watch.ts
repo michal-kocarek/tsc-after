@@ -1,7 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 
-import type { CleanupPlan, PendingRemoval } from "../common/cleanup.ts";
+import type { CleanupPlan } from "../common/cleanup.ts";
 import type { WatchHandlers, WatchTarget } from "../watch/watch.ts";
 
 import { resolveCleanupRoots } from "../common/cleanup.ts";
@@ -25,10 +25,7 @@ import {
 	type PreparedCycle,
 	WatchController,
 } from "../watch/controller.ts";
-import {
-	getOutputDirPaths,
-	getSourceCandidatePaths,
-} from "../watch/sourceCandidates.ts";
+import { WatchRemovalSafety } from "../watch/removalSafety.ts";
 import { resolveWatchTargets, WatchLifecycle } from "../watch/watch.ts";
 
 const SHUTDOWN_SIGNALS = [
@@ -48,7 +45,7 @@ export async function watch(args: ParsedCliArgs): Promise<void> {
 	const cwd = realpath(process.cwd());
 	const compiler = await loadCompiler();
 	const { noClean, project: projectPath, verbose } = args.values;
-	const pendingRemovals = new Map<string, PendingRemoval>();
+	const removalSafety = new WatchRemovalSafety();
 	let hasAnnouncedConfig = false;
 	let hasReportedCycle = false;
 
@@ -127,18 +124,7 @@ export async function watch(args: ParsedCliArgs): Promise<void> {
 		const result = applyCycle(plan, {
 			dry: false,
 			noClean,
-			watch: {
-				cycleStartedAt,
-				getSourceCandidatePaths: (outputPath) =>
-					getSourceCandidatePaths(outputPath, {
-						configDirPath: path.dirname(project.configFilePath),
-						outputDirPaths: getOutputDirPaths(project),
-						rootDir: project.rootDir,
-						useCaseSensitiveFileNames: project.useCaseSensitiveFileNames,
-					}),
-				pendingRemovals,
-				useCaseSensitiveFileNames: project.useCaseSensitiveFileNames,
-			},
+			watch: removalSafety.getCleanupOptions(project, cycleStartedAt),
 		});
 		const verdicts = result.cleanupResults.flatMap((root) => root.verdicts);
 		const changedFiles =

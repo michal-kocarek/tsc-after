@@ -4,13 +4,12 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { describe, it } from "vitest";
 
+import { WatchRemovalSafety } from "../../watch/removalSafety.ts";
 import {
 	applyCleanup,
 	type CleanupRoot,
 	planCleanup as createCleanupPlan,
-	type PendingRemoval,
 	resolveCleanupRoots,
-	type WatchCleanupOptions,
 } from "../cleanup.ts";
 import { WATCH_CONFIRM_DELAY_MS, WATCH_MTIME_MARGIN_MS } from "../constants.ts";
 import { realpath } from "../paths.ts";
@@ -28,12 +27,9 @@ describe(applyCleanup, () => {
 	}) => {
 		const projectDir = createTempDir(onTestFinished);
 		const stalePath = createOldFile(projectDir, "dist/stale.js", "stale");
-		const pendingRemovals = new Map<string, PendingRemoval>();
+		const safety = new WatchRemovalSafety();
 
-		const result = applyWatch(projectDir, {
-			cycleStartedAt: CYCLE_MS,
-			pendingRemovals,
-		});
+		const result = applyWatch(projectDir, safety, CYCLE_MS);
 
 		expect(fs.existsSync(stalePath)).toBe(true);
 		expect(result).toStrictEqual([
@@ -49,14 +45,6 @@ describe(applyCleanup, () => {
 				],
 			},
 		]);
-		expect(pendingRemovals).toStrictEqual(
-			new Map([
-				[
-					stalePath,
-					{ firstPlannedAt: CYCLE_MS, mtimeMs: OLD_MTIME_MS, size: 5 },
-				],
-			]),
-		);
 	});
 
 	it("removes a file once a later plan is at least the delay after the first", ({
@@ -65,13 +53,10 @@ describe(applyCleanup, () => {
 	}) => {
 		const projectDir = createTempDir(onTestFinished);
 		const stalePath = createOldFile(projectDir, "dist/stale.js", "stale");
-		const pendingRemovals = new Map<string, PendingRemoval>();
+		const safety = new WatchRemovalSafety();
 
-		applyWatch(projectDir, { cycleStartedAt: CYCLE_MS, pendingRemovals });
-		const result = applyWatch(projectDir, {
-			cycleStartedAt: CYCLE_MS + 2000,
-			pendingRemovals,
-		});
+		applyWatch(projectDir, safety, CYCLE_MS);
+		const result = applyWatch(projectDir, safety, CYCLE_MS + 2000);
 
 		expect(fs.existsSync(stalePath)).toBe(false);
 		expect(result).toStrictEqual([
@@ -80,7 +65,6 @@ describe(applyCleanup, () => {
 				verdicts: [{ path: stalePath, type: "removeFile" }],
 			},
 		]);
-		expect(pendingRemovals.size).toBe(0);
 	});
 
 	it("keeps a file when a later plan is less than the delay after the first", ({
@@ -89,13 +73,10 @@ describe(applyCleanup, () => {
 	}) => {
 		const projectDir = createTempDir(onTestFinished);
 		const stalePath = createOldFile(projectDir, "dist/stale.js", "stale");
-		const pendingRemovals = new Map<string, PendingRemoval>();
+		const safety = new WatchRemovalSafety();
 
-		applyWatch(projectDir, { cycleStartedAt: CYCLE_MS, pendingRemovals });
-		const result = applyWatch(projectDir, {
-			cycleStartedAt: CYCLE_MS + 1999,
-			pendingRemovals,
-		});
+		applyWatch(projectDir, safety, CYCLE_MS);
+		const result = applyWatch(projectDir, safety, CYCLE_MS + 1999);
 
 		expect(fs.existsSync(stalePath)).toBe(true);
 		expect(result[0]?.verdicts).toStrictEqual([
@@ -106,7 +87,6 @@ describe(applyCleanup, () => {
 				type: "heldBack",
 			},
 		]);
-		expect(pendingRemovals.get(stalePath)?.firstPlannedAt).toBe(CYCLE_MS);
 	});
 
 	it("restarts the delay when the size changes", ({
@@ -115,14 +95,11 @@ describe(applyCleanup, () => {
 	}) => {
 		const projectDir = createTempDir(onTestFinished);
 		const stalePath = createOldFile(projectDir, "dist/stale.js", "stale");
-		const pendingRemovals = new Map<string, PendingRemoval>();
-		applyWatch(projectDir, { cycleStartedAt: CYCLE_MS, pendingRemovals });
+		const safety = new WatchRemovalSafety();
+		applyWatch(projectDir, safety, CYCLE_MS);
 
 		createOldFile(projectDir, "dist/stale.js", "stale!");
-		const result = applyWatch(projectDir, {
-			cycleStartedAt: CYCLE_MS + 5000,
-			pendingRemovals,
-		});
+		const result = applyWatch(projectDir, safety, CYCLE_MS + 5000);
 
 		expect(fs.existsSync(stalePath)).toBe(true);
 		expect(result[0]?.verdicts).toStrictEqual([
@@ -133,11 +110,6 @@ describe(applyCleanup, () => {
 				type: "heldBack",
 			},
 		]);
-		expect(pendingRemovals.get(stalePath)).toStrictEqual({
-			firstPlannedAt: CYCLE_MS + 5000,
-			mtimeMs: OLD_MTIME_MS,
-			size: 6,
-		});
 	});
 
 	it("restarts the delay when the modified time changes", ({
@@ -146,21 +118,21 @@ describe(applyCleanup, () => {
 	}) => {
 		const projectDir = createTempDir(onTestFinished);
 		const stalePath = createOldFile(projectDir, "dist/stale.js", "stale");
-		const pendingRemovals = new Map<string, PendingRemoval>();
-		applyWatch(projectDir, { cycleStartedAt: CYCLE_MS, pendingRemovals });
+		const safety = new WatchRemovalSafety();
+		applyWatch(projectDir, safety, CYCLE_MS);
 
 		fs.utimesSync(stalePath, OLD_TIME_S + 1, OLD_TIME_S + 1);
-		applyWatch(projectDir, {
-			cycleStartedAt: CYCLE_MS + 5000,
-			pendingRemovals,
-		});
+		const result = applyWatch(projectDir, safety, CYCLE_MS + 5000);
 
 		expect(fs.existsSync(stalePath)).toBe(true);
-		expect(pendingRemovals.get(stalePath)).toStrictEqual({
-			firstPlannedAt: CYCLE_MS + 5000,
-			mtimeMs: OLD_MTIME_MS + 1000,
-			size: 5,
-		});
+		expect(result[0]?.verdicts).toStrictEqual([
+			{
+				path: stalePath,
+				reason: "awaiting confirmation",
+				retryAt: CYCLE_MS + 7000,
+				type: "heldBack",
+			},
+		]);
 	});
 
 	it("drops pending removals that the plan no longer contains", ({
@@ -168,16 +140,30 @@ describe(applyCleanup, () => {
 		onTestFinished,
 	}) => {
 		const projectDir = createTempDir(onTestFinished);
-		createOldFile(projectDir, "dist/stale.js", "stale");
+		const stalePath = createOldFile(projectDir, "dist/stale.js", "stale");
 		const gonePath = path.join(projectDir, "dist/gone.js");
-		const pendingRemovals = new Map<string, PendingRemoval>([
-			[gonePath, { firstPlannedAt: 1, mtimeMs: 2, size: 3 }],
-		]);
+		createOldFile(projectDir, "dist/gone.js", "gone");
+		const safety = new WatchRemovalSafety();
 
-		applyWatch(projectDir, { cycleStartedAt: CYCLE_MS, pendingRemovals });
+		applyWatch(projectDir, safety, CYCLE_MS);
+		fs.unlinkSync(gonePath);
+		applyWatch(projectDir, safety, CYCLE_MS + WATCH_CONFIRM_DELAY_MS);
+		createOldFile(projectDir, "dist/gone.js", "gone");
+		const result = applyWatch(
+			projectDir,
+			safety,
+			CYCLE_MS + WATCH_CONFIRM_DELAY_MS * 2,
+		);
 
-		expect([...pendingRemovals.keys()]).toStrictEqual([
-			path.join(projectDir, "dist/stale.js"),
+		expect(fs.existsSync(stalePath)).toBe(false);
+		expect(fs.existsSync(gonePath)).toBe(true);
+		expect(result[0]?.verdicts).toStrictEqual([
+			{
+				path: gonePath,
+				reason: "awaiting confirmation",
+				retryAt: CYCLE_MS + WATCH_CONFIRM_DELAY_MS * 3,
+				type: "heldBack",
+			},
 		]);
 	});
 
@@ -187,21 +173,10 @@ describe(applyCleanup, () => {
 	}) => {
 		const projectDir = createTempDir(onTestFinished);
 		const stalePath = createOldFile(projectDir, "dist/stale.js", "stale");
-		const pendingRemovals = new Map<string, PendingRemoval>([
-			[
-				stalePath,
-				{
-					firstPlannedAt: OLD_MTIME_MS - 10_000,
-					mtimeMs: OLD_MTIME_MS,
-					size: 5,
-				},
-			],
-		]);
+		const safety = new WatchRemovalSafety();
+		applyWatch(projectDir, safety, OLD_MTIME_MS - 10_000);
 
-		const result = applyWatch(projectDir, {
-			cycleStartedAt: OLD_MTIME_MS + 500,
-			pendingRemovals,
-		});
+		const result = applyWatch(projectDir, safety, OLD_MTIME_MS + 500);
 
 		expect(fs.existsSync(stalePath)).toBe(true);
 		expect(result[0]?.verdicts).toStrictEqual([
@@ -220,21 +195,10 @@ describe(applyCleanup, () => {
 	}) => {
 		const projectDir = createTempDir(onTestFinished);
 		const stalePath = createOldFile(projectDir, "dist/stale.js", "stale");
-		const pendingRemovals = new Map<string, PendingRemoval>([
-			[
-				stalePath,
-				{
-					firstPlannedAt: OLD_MTIME_MS - 10_000,
-					mtimeMs: OLD_MTIME_MS,
-					size: 5,
-				},
-			],
-		]);
+		const safety = new WatchRemovalSafety();
+		applyWatch(projectDir, safety, OLD_MTIME_MS - 10_000);
 
-		const result = applyWatch(projectDir, {
-			cycleStartedAt: OLD_MTIME_MS + 1000,
-			pendingRemovals,
-		});
+		const result = applyWatch(projectDir, safety, OLD_MTIME_MS + 1000);
 
 		expect(fs.existsSync(stalePath)).toBe(true);
 		expect(result[0]?.verdicts).toStrictEqual([
@@ -262,29 +226,22 @@ describe(applyCleanup, () => {
 			fs.writeFileSync(candidatePath, "export {};");
 			fs.utimesSync(candidatePath, OLD_TIME_S, OLD_TIME_S);
 			const { ctimeMs } = fs.lstatSync(candidatePath);
-			const pendingRemovals = new Map<string, PendingRemoval>([
-				[
-					stalePath,
-					{
-						firstPlannedAt: ctimeMs + offsetMs,
-						mtimeMs: OLD_MTIME_MS,
-						size: 5,
-					},
-				],
-			]);
+			const safety = new WatchRemovalSafety();
+			const firstPlannedAt = ctimeMs + offsetMs;
+			applyWatch(projectDir, safety, firstPlannedAt);
 
-			const result = applyWatch(projectDir, {
-				cycleStartedAt: CYCLE_MS,
-				getSourceCandidatePaths: () => [candidatePath],
-				pendingRemovals,
-			});
+			const result = applyWatch(
+				projectDir,
+				safety,
+				firstPlannedAt + WATCH_CONFIRM_DELAY_MS,
+			);
 
 			expect(fs.existsSync(stalePath)).toBe(true);
 			expect(result[0]?.verdicts).toStrictEqual([
 				{
 					path: stalePath,
 					reason: "source file changed",
-					retryAt: CYCLE_MS + 2000,
+					retryAt: firstPlannedAt + WATCH_CONFIRM_DELAY_MS * 2,
 					type: "heldBack",
 				},
 			]);
@@ -298,34 +255,38 @@ describe(applyCleanup, () => {
 		const projectDir = createTempDir(onTestFinished);
 		const stalePath = createOldFile(projectDir, "dist/stale.js", "stale");
 		const candidatePath = path.join(projectDir, "src/stale.ts");
+		const safety = new WatchRemovalSafety();
+		const firstPlannedAt = Date.now();
+		applyWatch(projectDir, safety, firstPlannedAt);
 		fs.mkdirSync(path.dirname(candidatePath));
 		fs.writeFileSync(candidatePath, "export {};");
-		const pendingRemovals = new Map<string, PendingRemoval>([
-			[
-				stalePath,
-				{ firstPlannedAt: OLD_MTIME_MS, mtimeMs: OLD_MTIME_MS, size: 5 },
-			],
-		]);
+		const cycleStartedAt = firstPlannedAt + WATCH_CONFIRM_DELAY_MS;
 
-		const result = applyWatch(projectDir, {
-			cycleStartedAt: CYCLE_MS,
-			getSourceCandidatePaths: () => [
-				path.join(projectDir, "src/missing.ts"),
-				candidatePath,
-			],
-			pendingRemovals,
-		});
+		const result = applyWatch(projectDir, safety, cycleStartedAt);
 
 		expect(fs.existsSync(stalePath)).toBe(true);
 		expect(result[0]?.verdicts).toStrictEqual([
 			{
 				path: stalePath,
 				reason: "source file changed",
-				retryAt: CYCLE_MS + 2000,
+				retryAt: cycleStartedAt + WATCH_CONFIRM_DELAY_MS,
 				type: "heldBack",
 			},
 		]);
-		expect(pendingRemovals.get(stalePath)?.firstPlannedAt).toBe(CYCLE_MS);
+		expect(
+			applyWatch(
+				projectDir,
+				safety,
+				cycleStartedAt + WATCH_CONFIRM_DELAY_MS - 1,
+			)[0]?.verdicts,
+		).toStrictEqual([
+			{
+				path: stalePath,
+				reason: "awaiting confirmation",
+				retryAt: cycleStartedAt + WATCH_CONFIRM_DELAY_MS,
+				type: "heldBack",
+			},
+		]);
 	});
 
 	it(
@@ -341,15 +302,13 @@ describe(applyCleanup, () => {
 			fs.writeFileSync(previousSourcePath, "export {};");
 			fs.utimesSync(previousSourcePath, OLD_TIME_S, OLD_TIME_S);
 			await sleep(WATCH_MTIME_MARGIN_MS * 2 + 100);
-
+			const safety = new WatchRemovalSafety();
 			const firstPlannedAt = Date.now();
+			applyWatch(projectDir, safety, firstPlannedAt);
+
 			const previousSourceCtimeMs = fs.lstatSync(previousSourcePath).ctimeMs;
 			fs.renameSync(previousSourcePath, candidatePath);
 			const candidateCtimeMs = fs.lstatSync(candidatePath).ctimeMs;
-			const { mtimeMs, size } = fs.lstatSync(stalePath);
-			const pendingRemovals = new Map<string, PendingRemoval>([
-				[stalePath, { firstPlannedAt, mtimeMs, size }],
-			]);
 
 			expect(previousSourceCtimeMs).toBeLessThan(
 				firstPlannedAt - WATCH_MTIME_MARGIN_MS,
@@ -359,11 +318,7 @@ describe(applyCleanup, () => {
 			);
 
 			const cycleStartedAt = firstPlannedAt + WATCH_CONFIRM_DELAY_MS;
-			const result = applyWatch(projectDir, {
-				cycleStartedAt,
-				getSourceCandidatePaths: () => [candidatePath],
-				pendingRemovals,
-			});
+			const result = applyWatch(projectDir, safety, cycleStartedAt);
 
 			expect(fs.existsSync(stalePath)).toBe(true);
 			expect(result[0]?.verdicts).toStrictEqual([
@@ -386,22 +341,10 @@ describe(applyCleanup, () => {
 		const candidatePath = path.join(projectDir, "src/stale.ts");
 		fs.mkdirSync(path.dirname(candidatePath));
 		fs.writeFileSync(candidatePath, "export {};");
-		const pendingRemovals = new Map<string, PendingRemoval>([
-			[
-				stalePath,
-				{
-					firstPlannedAt: CYCLE_MS - 100_000_000,
-					mtimeMs: OLD_MTIME_MS,
-					size: 5,
-				},
-			],
-		]);
+		const safety = new WatchRemovalSafety();
+		applyWatch(projectDir, safety, CYCLE_MS - WATCH_CONFIRM_DELAY_MS);
 
-		applyWatch(projectDir, {
-			cycleStartedAt: CYCLE_MS,
-			getSourceCandidatePaths: () => [candidatePath],
-			pendingRemovals,
-		});
+		applyWatch(projectDir, safety, CYCLE_MS);
 
 		expect(fs.existsSync(stalePath)).toBe(false);
 	});
@@ -411,31 +354,19 @@ describe(applyCleanup, () => {
 		onTestFinished,
 	}) => {
 		const projectDir = createTempDir(onTestFinished);
-		const stalePath = createOldFile(projectDir, "dist/stale.js", "stale");
+		const stalePath = createOldFile(projectDir, "dist/stale.test.js", "stale");
 		const candidatePath = path.join(projectDir, "src/stale.test.ts");
 		fs.mkdirSync(path.dirname(candidatePath));
 		fs.writeFileSync(candidatePath, "export {};");
-		const pendingRemovals = new Map<string, PendingRemoval>([
-			[
-				stalePath,
-				{ firstPlannedAt: OLD_MTIME_MS, mtimeMs: OLD_MTIME_MS, size: 5 },
-			],
-		]);
-		const getSourceCandidatePaths = () => [candidatePath];
+		const safety = new WatchRemovalSafety();
 
-		applyWatch(projectDir, {
-			cycleStartedAt: CYCLE_MS,
-			getSourceCandidatePaths,
-			pendingRemovals,
-		});
+		applyWatch(projectDir, safety, OLD_MTIME_MS - 10_000);
+		const changedSource = applyWatch(projectDir, safety, CYCLE_MS);
 
 		expect(fs.existsSync(stalePath)).toBe(true);
+		expect(changedSource[0]?.verdicts[0]?.type).toBe("heldBack");
 
-		applyWatch(projectDir, {
-			cycleStartedAt: CYCLE_MS + 2000,
-			getSourceCandidatePaths,
-			pendingRemovals,
-		});
+		applyWatch(projectDir, safety, CYCLE_MS + WATCH_CONFIRM_DELAY_MS);
 
 		expect(fs.existsSync(stalePath)).toBe(false);
 	});
@@ -447,11 +378,9 @@ describe(applyCleanup, () => {
 		const projectDir = createTempDir(onTestFinished);
 		const stalePath = createOldFile(projectDir, "dist/a/stale.js", "stale");
 		const dirPath = path.join(projectDir, "dist/a");
+		const safety = new WatchRemovalSafety();
 
-		const result = applyWatch(projectDir, {
-			cycleStartedAt: CYCLE_MS,
-			pendingRemovals: new Map(),
-		});
+		const result = applyWatch(projectDir, safety, CYCLE_MS);
 
 		expect(result[0]?.verdicts).toStrictEqual([
 			{
@@ -465,6 +394,41 @@ describe(applyCleanup, () => {
 		expect(fs.existsSync(stalePath)).toBe(true);
 	});
 
+	it("retains pending state for a planned ancestor skipped by a held-back file", ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = createTempDir(onTestFinished);
+		const dirPath = path.join(projectDir, "dist/a");
+		fs.mkdirSync(dirPath, { recursive: true });
+		fs.utimesSync(dirPath, OLD_TIME_S, OLD_TIME_S);
+		const safety = new WatchRemovalSafety();
+		applyWatch(projectDir, safety, CYCLE_MS);
+
+		const stalePath = createOldFile(projectDir, "dist/a/stale.js", "stale");
+		fs.utimesSync(dirPath, OLD_TIME_S, OLD_TIME_S);
+		const heldBack = applyWatch(projectDir, safety, CYCLE_MS + 2000);
+
+		expect(heldBack[0]?.verdicts).toStrictEqual([
+			{
+				path: stalePath,
+				reason: "awaiting confirmation",
+				retryAt: CYCLE_MS + 4000,
+				type: "heldBack",
+			},
+			{ path: dirPath, reason: "directory not empty", type: "skipped" },
+		]);
+
+		fs.unlinkSync(stalePath);
+		fs.utimesSync(dirPath, OLD_TIME_S, OLD_TIME_S);
+		const removed = applyWatch(projectDir, safety, CYCLE_MS + 4000);
+
+		expect(removed[0]?.verdicts).toStrictEqual([
+			{ path: dirPath, type: "removeDir" },
+		]);
+		expect(fs.existsSync(dirPath)).toBe(false);
+	});
+
 	it("keeps a directory between declarationDir and a nested outDir that is kept", ({
 		expect,
 		onTestFinished,
@@ -472,16 +436,16 @@ describe(applyCleanup, () => {
 		const projectDir = createTempDir(onTestFinished);
 		const stalePath = createOldFile(projectDir, "dist/a/js/stale.js", "stale");
 		const betweenDir = path.join(projectDir, "dist/a");
-		const pendingRemovals = new Map<string, PendingRemoval>([
-			[
-				stalePath,
-				{ firstPlannedAt: OLD_MTIME_MS, mtimeMs: OLD_MTIME_MS, size: 5 },
-			],
-		]);
+		const safety = new WatchRemovalSafety();
+		applyWatch(projectDir, safety, CYCLE_MS, {
+			declarationDir: "dist",
+			outDir: "dist/a/js",
+		});
 
 		const result = applyWatch(
 			projectDir,
-			{ cycleStartedAt: CYCLE_MS, pendingRemovals },
+			safety,
+			CYCLE_MS + WATCH_CONFIRM_DELAY_MS,
 			{ declarationDir: "dist", outDir: "dist/a/js" },
 		);
 
@@ -499,12 +463,12 @@ describe(applyCleanup, () => {
 		const projectDir = createTempDir(onTestFinished);
 		const stalePath = createOldFile(projectDir, "dist/a/js/stale.js", "stale");
 		const betweenDir = path.join(projectDir, "dist/a");
+		const safety = new WatchRemovalSafety();
 
-		const result = applyWatch(
-			projectDir,
-			{ cycleStartedAt: CYCLE_MS, pendingRemovals: new Map() },
-			{ declarationDir: "dist", outDir: "dist/a/js" },
-		);
+		const result = applyWatch(projectDir, safety, CYCLE_MS, {
+			declarationDir: "dist",
+			outDir: "dist/a/js",
+		});
 
 		expect(result[1]?.verdicts).toStrictEqual([
 			{ path: betweenDir, reason: "directory not empty", type: "skipped" },
@@ -519,11 +483,9 @@ describe(applyCleanup, () => {
 		const projectDir = createTempDir(onTestFinished);
 		const rootPath = path.join(projectDir, "dist");
 		fs.mkdirSync(rootPath);
+		const safety = new WatchRemovalSafety();
 
-		const result = applyWatch(projectDir, {
-			cycleStartedAt: CYCLE_MS,
-			pendingRemovals: new Map(),
-		});
+		const result = applyWatch(projectDir, safety, CYCLE_MS);
 
 		expect(result).toStrictEqual([
 			{ root: outDirRoot(projectDir, "dist"), verdicts: [] },
@@ -555,12 +517,9 @@ describe(applyCleanup, () => {
 		const emptyDirPath = path.join(projectDir, "dist/empty");
 		fs.mkdirSync(emptyDirPath, { recursive: true });
 		fs.utimesSync(emptyDirPath, OLD_TIME_S, OLD_TIME_S);
-		const pendingRemovals = new Map<string, PendingRemoval>();
+		const safety = new WatchRemovalSafety();
 
-		const first = applyWatch(projectDir, {
-			cycleStartedAt: CYCLE_MS,
-			pendingRemovals,
-		});
+		const first = applyWatch(projectDir, safety, CYCLE_MS);
 
 		expect(first[0]?.verdicts).toStrictEqual([
 			{
@@ -572,10 +531,7 @@ describe(applyCleanup, () => {
 		]);
 		expect(fs.existsSync(emptyDirPath)).toBe(true);
 
-		const second = applyWatch(projectDir, {
-			cycleStartedAt: CYCLE_MS + 2000,
-			pendingRemovals,
-		});
+		const second = applyWatch(projectDir, safety, CYCLE_MS + 2000);
 
 		expect(second[0]?.verdicts).toStrictEqual([
 			{ path: emptyDirPath, type: "removeDir" },
@@ -583,44 +539,49 @@ describe(applyCleanup, () => {
 		expect(fs.existsSync(emptyDirPath)).toBe(false);
 	});
 
-	it("changes nothing in a dry run, including the pending removals", ({
+	it("does not start removal confirmation during a dry run", ({
 		expect,
 		onTestFinished,
 	}) => {
 		const projectDir = createTempDir(onTestFinished);
 		const stalePath = createOldFile(projectDir, "dist/stale.js", "stale");
 		const plan = planFor(projectDir, { outDir: "dist" });
-		const pendingRemovals = new Map<string, PendingRemoval>();
+		const safety = new WatchRemovalSafety();
+		const watch = safety.getCleanupOptions(
+			createProject(projectDir, { outDir: "dist" }),
+			CYCLE_MS,
+		);
 
 		expect(
 			applyCleanup(plan, {
 				dry: true,
-				watch: {
-					cycleStartedAt: CYCLE_MS,
-					getSourceCandidatePaths: () => [],
-					pendingRemovals,
-					useCaseSensitiveFileNames: true,
-				},
+				watch,
 			}),
 		).toStrictEqual(plan);
-		expect(pendingRemovals.size).toBe(0);
 		expect(fs.existsSync(stalePath)).toBe(true);
+		expect(applyWatch(projectDir, safety, CYCLE_MS)[0]?.verdicts).toStrictEqual(
+			[
+				{
+					path: stalePath,
+					reason: "awaiting confirmation",
+					retryAt: CYCLE_MS + WATCH_CONFIRM_DELAY_MS,
+					type: "heldBack",
+				},
+			],
+		);
 	});
 });
 
 function applyWatch(
 	projectDir: string,
-	watch: Partial<WatchCleanupOptions> &
-		Pick<WatchCleanupOptions, "cycleStartedAt" | "pendingRemovals">,
+	safety: WatchRemovalSafety,
+	cycleStartedAt: number,
 	dirs: { declarationDir?: string; outDir: string } = { outDir: "dist" },
 ) {
+	const project = createProject(projectDir, dirs);
 	return applyCleanup(planFor(projectDir, dirs), {
 		dry: false,
-		watch: {
-			getSourceCandidatePaths: () => [],
-			useCaseSensitiveFileNames: true,
-			...watch,
-		},
+		watch: safety.getCleanupOptions(project, cycleStartedAt),
 	});
 }
 
@@ -640,14 +601,17 @@ function createProject(
 	projectDir: string,
 	dirs: { declarationDir?: string; outDir: string },
 ): Parameters<typeof createCleanupPlan>[0] &
-	Parameters<typeof resolveCleanupRoots>[0] {
+	Parameters<typeof resolveCleanupRoots>[0] &
+	Parameters<WatchRemovalSafety["getCleanupOptions"]>[0] {
 	return {
+		configFilePath: path.join(projectDir, "tsconfig.json"),
 		declarationDir:
 			dirs.declarationDir === undefined
 				? undefined
 				: path.resolve(projectDir, dirs.declarationDir),
 		outDir: path.resolve(projectDir, dirs.outDir),
 		outputPaths: new Set<string>(),
+		rootDir: path.join(projectDir, "src"),
 		sourceFileNames: [],
 		useCaseSensitiveFileNames: true,
 	};
