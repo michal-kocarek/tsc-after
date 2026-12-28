@@ -14,13 +14,14 @@
 Rename `src/foo.ts` to `src/foo/index.ts`, and `dist/foo.js` lives on forever.
 
 `tsc-after` reads your tsconfig, asks TypeScript which files `tsc` emits, and removes every other file in `outDir`, plus any directories left empty.
-It is tested against real `tsc` output on Linux and Windows.
+It is tested against real `tsc` output on Linux, macOS, and Windows.
 
 ## Why not `rm -rf dist && tsc`?
 
 - **No cleanup after a failed build in a one-shot command.** With `tsc && tsc-after`, cleanup runs only after `tsc` succeeds.
 - **No wiped `outDir`.** Existing outputs aren't deleted before the build, so dependent packages, dev servers, and IDE type checking can continue to find them.
-- **Allow incremental builds.** With `incremental` or `composite`, the `.tsbuildinfo` file and unchanged outputs survive, so `tsc` re-emits only what changed.
+- **Allow incremental builds.** Keeping outputs between builds makes it practical to enable [`incremental`](https://www.typescriptlang.org/tsconfig/#incremental) in your tsconfig, so `tsc` can reuse work across compiler runs.
+  `composite` enables it too.
 - **Quiet file watchers.** IDEs, `node --watch`, nodemon, and test runners avoid a full delete-and-recreate cycle.
 
 ## Install
@@ -74,8 +75,6 @@ It runs independently of the compiler and can clean during a failed build; runni
 It keeps empty cleanup roots, and `--watch` cannot be combined with `--dry` ([#28](https://github.com/michal-kocarek/tsc-after/issues/28)).
 With TypeScript 7, extended-config changes take effect when another watched event starts a cycle ([#48](https://github.com/michal-kocarek/tsc-after/issues/48)).
 See [watch mode details](./docs/watch.md) for scheduling and safety limits.
-
-Now that `outDir` survives between builds, turn on [`incremental`](https://www.typescriptlang.org/tsconfig/#incremental) in your tsconfig, so `tsc` re-emits only what changed.
 
 ## Options
 
