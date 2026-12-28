@@ -11,8 +11,14 @@ type ConfigFileMetadata = Pick<
 	"extendedSourceFiles" | "fileName"
 >;
 
+type ParsedCommandLine = ts.ParsedCommandLine & {
+	configFile: ConfigFileMetadata;
+};
+
 const COMMON_SOURCE_DIRECTORY_ERROR =
 	"Cannot determine the effective rootDir because TypeScript's Program.getCommonSourceDirectory method is unavailable or returned a non-string value.";
+const CONFIG_FILE_METADATA_ERROR =
+	"Cannot read the TypeScript config file metadata from the parsed command line.";
 
 /** Uses the `typescript` API for TypeScript 4.2 through 6.x. */
 export class TypeScriptPre7Compiler implements Compiler {
@@ -45,7 +51,8 @@ export class TypeScriptPre7Compiler implements Compiler {
 		const rootDir = this.getRootDir(parsedCommandLine, configFilePath, program);
 
 		return {
-			extendedConfigFilePaths: getExtendedConfigFilePaths(parsedCommandLine),
+			extendedConfigFilePaths:
+				parsedCommandLine.configFile.extendedSourceFiles ?? [],
 			getOutputPaths: () =>
 				this.getOutputPaths(parsedCommandLine, sourceFileNames),
 			options: parsedCommandLine.options,
@@ -104,15 +111,6 @@ export class TypeScriptPre7Compiler implements Compiler {
 
 		return getProgramCommonSourceDirectory(program);
 	}
-}
-
-function getExtendedConfigFilePaths(
-	parsedCommandLine: ts.ParsedCommandLine,
-): string[] {
-	const configFile = parsedCommandLine.options["configFile"];
-	return isConfigFileMetadata(configFile)
-		? (configFile.extendedSourceFiles ?? [])
-		: [];
 }
 
 /**
@@ -179,7 +177,7 @@ function isDeclarationFileName(fileName: string): boolean {
 	);
 }
 
-function parseCommandLine(configFilePath: string): ts.ParsedCommandLine {
+function parseCommandLine(configFilePath: string): ParsedCommandLine {
 	const formatHost = {
 		getCanonicalFileName: (fileName) => fileName,
 		getCurrentDirectory: () => process.cwd(),
@@ -221,13 +219,16 @@ function parseCommandLine(configFilePath: string): ts.ParsedCommandLine {
 		);
 	}
 
-	const configFileOption = parsedCommandLine.options["configFile"];
-	const configFile = isConfigFileMetadata(configFileOption)
-		? configFileOption
-		: undefined;
-	for (const filePath of configFile?.extendedSourceFiles ?? []) {
+	// `CompilerOptions.configFile` is internal but present in every supported pre-7
+	// release; `TsConfigSourceFile.extendedSourceFiles` is declared.
+	const configFile = parsedCommandLine.options["configFile"];
+	if (!isConfigFileMetadata(configFile)) {
+		throw new UserError(CONFIG_FILE_METADATA_ERROR);
+	}
+
+	for (const filePath of configFile.extendedSourceFiles ?? []) {
 		checkConfigFile(filePath);
 	}
 
-	return parsedCommandLine;
+	return { ...parsedCommandLine, configFile };
 }
