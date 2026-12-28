@@ -39,22 +39,24 @@
 		"dist/"
 	],
 	"scripts": {
-		"build": "tsdown",
+		"build": "tsc -p tsconfig.build.json && node src/cli.ts -p tsconfig.build.json",
 		"clean": "rm -rf .tmp dist coverage",
-		"dev": "node src/entrypoints/tscAfter.ts",
+		"dev": "node src/cli.ts",
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",
 		"format:files": "prettier --ignore-unknown --write",
 		"lint": "eslint --max-warnings 0",
 		"lint:actions": "actionlint -ignore unexpected.key..cache-mode. -ignore 'specifying action \"\\$/\\.github/actions/prepare\" in invalid format because ref is missing'",
 		"lint:knip": "KNIP_DISABLE_RAW_TRANSFER=1 knip",
+		"lint:package": "publint --strict",
 		"lint:spelling": "cspell --quiet --color --dot .",
 		"prepare": "husky",
 		"release": "release-it",
 		"test": "vitest",
 		"test:e2e": "vitest --project e2e",
 		"test:unit": "vitest --project unit",
-		"typecheck": "tsc"
+		"typecheck": "tsc",
+		"watch": "tsc -p tsconfig.build.json --watch"
 	},
 	"commitlint": {
 		"extends": [
@@ -81,6 +83,7 @@
 		"@release-it/conventional-changelog": "12.0.2",
 		"@tsconfig/node-lts": "26.0.1",
 		"@tsconfig/node-ts": "23.6.5",
+		"@tsconfig/node16": "16.1.8",
 		"@tsconfig/strictest": "2.0.9",
 		"@types/node": "26.6.12",
 		"@vitest/coverage-v8": "5.1.2",
@@ -112,7 +115,6 @@
 		"publint": "0.3.25",
 		"release-it": "21.3.0",
 		"shellcheck": "aqua:koalaman/shellcheck@0.11.0",
-		"tsdown": "0.23.11",
 		"typescript": "6.0.3",
 		"typescript-7": "npm:typescript@7.1.2",
 		"typescript-eslint": "8.76.0",

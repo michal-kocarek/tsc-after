@@ -6,7 +6,7 @@ import { runTsc, runTscAfter } from "./cli.ts";
 
 // Sanity check as this needs full build
 try {
-	require.resolve("../../dist/tscAfter.js");
+	require.resolve("../../dist/cli.js");
 } catch (e) {
 	throw new Error("dist entry point not found", { cause: e });
 }

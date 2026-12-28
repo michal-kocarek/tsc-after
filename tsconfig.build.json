@@ -1,0 +1,19 @@
+{
+	// Target minimal supported Node.js version (16.19)
+	"extends": ["./tsconfig.json", "@tsconfig/node16/tsconfig.json"],
+	"compilerOptions": {
+		"noEmit": false,
+		"noEmitOnError": true,
+		"removeComments": true,
+		"rootDir": "src",
+
+		"lib": [
+			// Same as @tsconfig/node16
+			"es2021",
+			// + support for Error.cause (supported since Node 16.9, but not typed in @tsconfig/node16).
+			"es2022.error"
+		]
+	},
+	"include": ["src"],
+	"exclude": ["src/**/__tests__"]
+}

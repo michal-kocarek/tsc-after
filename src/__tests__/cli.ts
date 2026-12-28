@@ -25,10 +25,7 @@ const tscPath = join(
 	dirname(require.resolve("typescript/package.json")),
 	"bin/tsc",
 );
-const tscAfterSourcePath = resolve(
-	repositoryRoot,
-	"src/entrypoints/tscAfter.ts",
-);
+const tscAfterSourcePath = resolve(repositoryRoot, "src/cli.ts");
 const tscAfterBundlePath = resolve(repositoryRoot, "bin/tsc-after.js");
 const WAIT_FOR_LINE_TIMEOUT_MS = 15_000;
 // `[hh:mm:ss AM] ` on a terminal, `hh:mm:ss AM - ` otherwise; `\s` covers the narrow no-break space newer ICU emits.

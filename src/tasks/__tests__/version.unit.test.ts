@@ -1,5 +1,7 @@
 import { describe, it, vi } from "vitest";
 
+import packageJson from "../../../package.json" with { type: "json" };
+
 vi.mock(import("typescript"), async (importOriginal) => {
 	const ts = await importOriginal();
 
@@ -7,12 +9,6 @@ vi.mock(import("typescript"), async (importOriginal) => {
 		...ts,
 		default: { ...ts.default, version: "6.7.8" },
 	};
-});
-
-vi.mock(import("../../../package.json"), async (importOriginal) => {
-	const packageJson = await importOriginal();
-
-	return { default: { ...packageJson.default, version: "1.2.3" } };
 });
 
 import { version } from "../version.ts";
@@ -35,7 +31,7 @@ describe(version, () => {
 		const output = (log.mock.calls[0] ?? []).join("");
 
 		expect(output).toBe(
-			"tsc-after/1.2.3 linux-x64 node-22.0.0 typescript-6.7.8",
+			`tsc-after/${packageJson.version} linux-x64 node-22.0.0 typescript-6.7.8`,
 		);
 	});
 });

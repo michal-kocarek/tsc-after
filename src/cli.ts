@@ -1,9 +1,9 @@
-import { UserError } from "../common/errors.ts";
-import { parseArgs, printError } from "../common/util.ts";
-import { help } from "../tasks/help.ts";
-import { mainAction } from "../tasks/mainAction.ts";
-import { version } from "../tasks/version.ts";
-import { watchAction } from "../tasks/watchAction.ts";
+import { UserError } from "./common/errors.ts";
+import { parseArgs, printError } from "./common/util.ts";
+import { help } from "./tasks/help.ts";
+import { mainAction } from "./tasks/mainAction.ts";
+import { version } from "./tasks/version.ts";
+import { watchAction } from "./tasks/watchAction.ts";
 
 async function main(): Promise<void> {
 	try {
