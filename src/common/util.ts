@@ -17,12 +17,12 @@ export const styleText: typeof util.styleText =
 	"styleText" in util ? util.styleText : (_format, text) => text;
 
 export function print(...messages: string[]) {
-	// eslint-disable-next-line no-console
+	// eslint-disable-next-line no-console -- This helper is the CLI's output boundary.
 	console.log(messages.join(" "));
 }
 
 export function printError(...messages: string[]): void {
-	// eslint-disable-next-line no-console
+	// eslint-disable-next-line no-console -- This helper is the CLI's error output boundary.
 	console.error(
 		styleText("red", `error: ${escapeControlCharacters(messages.join(" "))}`),
 	);

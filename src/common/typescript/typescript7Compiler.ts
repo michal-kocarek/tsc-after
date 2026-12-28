@@ -133,7 +133,7 @@ export class TypeScript7Compiler implements Compiler {
 }
 
 async function loadTypeScript7SyncModule(): Promise<typeof TypeScript7Sync> {
-	// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+	// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- Trust the TypeScript 7 module declaration.
 	const typescriptSyncModule: typeof TypeScript7Sync = await import(
 		syncModuleSpecifier
 	);

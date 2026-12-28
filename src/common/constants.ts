@@ -32,7 +32,7 @@ export const WATCH_MAX_FUTURE_SKEW_MS = 60_000;
 export const cliArgsOptions = {
 	// NOTE: Argument names MUST use camelCase notation (to mimic `tsc` arguments convention)
 
-	/* eslint-disable perfectionist/sort-objects */
+	/* eslint-disable perfectionist/sort-objects -- Preserve the canonical CLI option order. */
 	help: {
 		default: false,
 		helpDescription: "Print this message.",
@@ -80,6 +80,6 @@ export const cliArgsOptions = {
 		helpDescription: "Enable verbose logging.",
 		type: "boolean",
 	},
-	/* eslint-enable perfectionist/sort-objects */
+	/* eslint-enable perfectionist/sort-objects -- End the intentional sorting-rule suppression. */
 } as const satisfies ParseArgsOptionsConfig &
 	Record<string, { helpDescription: string }>;
