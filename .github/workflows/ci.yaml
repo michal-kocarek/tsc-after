@@ -76,13 +76,13 @@ jobs:
   # TypeScript tests its own Node.js compatibility upstream, so test our adapters
   # at the important edges rather than the full cross product. TypeScript 4.2–6.x
   # shares one API path, checked locally on 4.2 and 5.8; CI tests its endpoints.
-  # Vitest runs on package.json's development runtime; tsc and tsc-after run on the selected Node.js.
+  # Vitest runs on package.json's development runtime; one-shot tsc and tsc-after use the selected Node.js.
   # Node.js 16.19/18.11 added util.parseArgs `default`. TypeScript 4.2 is the
   # oldest supported minor and passes the suite (4.2.4 is its latest patch).
   test:
-    # matrix.os is linux (default) or windows, short for the check name.
+    # matrix.os is linux (default), windows, or macos, short for the check name.
     name: Test / ${{ matrix.os || 'linux' }}, node ${{ matrix.node || 'default' }}, ts ${{ matrix.typescript || 'default' }}
-    runs-on: ${{ matrix.os == 'windows' && 'windows-latest' || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.os == 'windows' && 'windows-latest' || matrix.os == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
     env:
       TEST_RESULTS_DIR: ${{ github.workspace }}/.tmp/ci
       TSC_AFTER_EXPECTED_NODE_VERSION: ${{ matrix.node || '' }}
@@ -97,6 +97,10 @@ jobs:
           # Locked TypeScript and default Node.js on both operating systems.
           - os: linux
           - os: windows
+          # Exercise the real watch implementation at its minimum Node.js version.
+          - os: macos
+            node: 20.19.0
+            watchRuntime: true
           # Locked TypeScript on the oldest Node.js 16; keep this axis in sync with engines.node.
           - node: 16.19.0
           # Locked TypeScript on the oldest supported Node.js 18.
@@ -136,6 +140,9 @@ jobs:
       - if: ${{ matrix.node != '' }}
         name: Save compatibility Node executable
         run: echo "TSC_AFTER_NODE_EXECUTABLE=$(command -v node)" >> "$GITHUB_ENV"
+      - if: ${{ matrix.watchRuntime == true }}
+        name: Save supported watch Node executable
+        run: echo "TSC_AFTER_WATCH_NODE_EXECUTABLE=$TSC_AFTER_NODE_EXECUTABLE" >> "$GITHUB_ENV"
       - uses: $/.github/actions/prepare
       # Keep the locked build for the version check; the helper builds its snapshot separately.
       - run: pnpm build
@@ -299,112 +306,12 @@ jobs:
           retention-days: 1
           if-no-files-found: ignore
 
-  chokidar-prototype:
-    name: Chokidar auto prototype / ${{ matrix.os }}, node ${{ matrix.node }}
-    runs-on: ${{ matrix.os == 'windows' && 'windows-latest' || 'ubuntu-latest' }}
-    timeout-minutes: 5
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [linux, windows]
-        node: [20.19.0, 22.3.0, 24.0.0, 26.15.0]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
-        id: setup
-        with:
-          runtime: node@${{ matrix.node }}
-          dest: ${{ runner.temp }}/chokidar-prototype-runtime
-          install: false
-      - id: install
-        name: Install isolated Chokidar 6.0.1
-        run: npm ci --prefix scripts/chokidar-probe --ignore-scripts --no-audit --no-fund
-      - name: Verify Chokidar auto backend
-        run: node scripts/chokidar-prototype.mjs
-      - name: Verify candidate ctime behavior
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: node scripts/ctime-prototype.mjs
-
-  macos-watch-prototypes:
-    name: Watch prototypes / macOS
-    runs-on: macos-latest
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: setup
-        uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
-        with:
-          runtime: node@20.19.0
-          dest: ${{ runner.temp }}/macos-watch-prototype-runtime
-          install: false
-      - name: Report macOS file descriptor limits
-        run: |
-          ulimit -Sn
-          ulimit -Hn
-      - id: chokidar
-        name: Install isolated Chokidar 6.0.1
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: npm ci --prefix scripts/chokidar-probe --ignore-scripts --no-audit --no-fund
-      - name: Verify watcher behavior
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        env:
-          CHOKIDAR_INSTALLED: ${{ steps.chokidar.outcome }}
-        run: |
-          failed=0
-          printf '| Probe | Result |\n| --- | --- |\n' >> "$GITHUB_STEP_SUMMARY"
-          probe() {
-            name=$1
-            shift
-            echo "::group::$name"
-            if "$@"; then
-              result=PASS
-            else
-              result=FAIL
-              failed=1
-            fi
-            echo '::endgroup::'
-            echo "$name: $result"
-            printf '| %s | %s |\n' "$name" "$result" >> "$GITHUB_STEP_SUMMARY"
-          }
-          skip_probe() {
-            name=$1
-            echo "$name: SKIP (installation failed)"
-            printf '| %s | SKIP (installation failed) |\n' "$name" >> "$GITHUB_STEP_SUMMARY"
-            failed=1
-          }
-          for version in 20.19.0 22.3.0 24.0.0 26.15.0; do
-            echo "::group::Set up Node.js $version"
-            if pnpm runtime set node "$version" -g && [[ "$(node --version)" == "v$version" ]]; then
-              echo '::endgroup::'
-            else
-              echo '::endgroup::'
-              echo "Failed to set up Node.js $version"
-              printf '| Node.js %s setup | FAIL |\n' "$version" >> "$GITHUB_STEP_SUMMARY"
-              failed=1
-              continue
-            fi
-
-            if [[ "$CHOKIDAR_INSTALLED" == success ]]; then
-              probe "Node.js $version Chokidar auto" node scripts/chokidar-prototype.mjs
-            else
-              skip_probe "Node.js $version Chokidar auto"
-            fi
-            probe "Node.js $version candidate ctime" node scripts/ctime-prototype.mjs
-          done
-          exit "$failed"
-
   # Single stable job to mark as required in branch protection; add every new job to `needs`, except codecov.
   gate:
     name: CI Gate
     if: always()
     needs:
       - check
-      - chokidar-prototype
-      - macos-watch-prototypes
       - test
     runs-on: ubuntu-latest
     steps:
@@ -412,13 +319,11 @@ jobs:
         if: ${{ always() }}
         env:
           CHECK_RESULT: ${{ needs.check.result }}
-          CHOKIDAR_RESULT: ${{ needs.chokidar-prototype.result }}
-          MACOS_RESULT: ${{ needs.macos-watch-prototypes.result }}
           TEST_RESULT: ${{ needs.test.result }}
         run: |
-          if [[ "$CHECK_RESULT" != success || "$CHOKIDAR_RESULT" != success || "$MACOS_RESULT" != success || "$TEST_RESULT" != success ]]; then
-            printf 'CI jobs did not all succeed: check=%s chokidar=%s macos=%s test=%s\n' \
-              "$CHECK_RESULT" "$CHOKIDAR_RESULT" "$MACOS_RESULT" "$TEST_RESULT"
+          if [[ "$CHECK_RESULT" != success || "$TEST_RESULT" != success ]]; then
+            printf 'CI jobs did not all succeed: check=%s test=%s\n' \
+              "$CHECK_RESULT" "$TEST_RESULT"
             exit 1
           fi
 

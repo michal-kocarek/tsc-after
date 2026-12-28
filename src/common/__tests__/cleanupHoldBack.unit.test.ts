@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { describe, it } from "vitest";
 
 import {
@@ -11,6 +12,7 @@ import {
 	resolveCleanupRoots,
 	type WatchCleanupOptions,
 } from "../cleanup.ts";
+import { WATCH_CONFIRM_DELAY_MS, WATCH_MTIME_MARGIN_MS } from "../constants.ts";
 import { realpath } from "../paths.ts";
 
 /** Seconds since the epoch for 2001-09-09, long before any cycle below. */
@@ -325,6 +327,55 @@ describe(applyCleanup, () => {
 		]);
 		expect(pendingRemovals.get(stalePath)?.firstPlannedAt).toBe(CYCLE_MS);
 	});
+
+	it(
+		"keeps an output whose source candidate was renamed into place after it was first planned",
+		{ timeout: 10_000 },
+		async ({ expect, onTestFinished }) => {
+			const projectDir = createTempDir(onTestFinished);
+			const stalePath = createOldFile(projectDir, "dist/stale.js", "stale");
+			const sourceDirPath = path.join(projectDir, "src");
+			const previousSourcePath = path.join(sourceDirPath, "previous.ts");
+			const candidatePath = path.join(sourceDirPath, "stale.ts");
+			fs.mkdirSync(sourceDirPath, { recursive: true });
+			fs.writeFileSync(previousSourcePath, "export {};");
+			fs.utimesSync(previousSourcePath, OLD_TIME_S, OLD_TIME_S);
+			await sleep(WATCH_MTIME_MARGIN_MS * 2 + 100);
+
+			const firstPlannedAt = Date.now();
+			const previousSourceCtimeMs = fs.lstatSync(previousSourcePath).ctimeMs;
+			fs.renameSync(previousSourcePath, candidatePath);
+			const candidateCtimeMs = fs.lstatSync(candidatePath).ctimeMs;
+			const { mtimeMs, size } = fs.lstatSync(stalePath);
+			const pendingRemovals = new Map<string, PendingRemoval>([
+				[stalePath, { firstPlannedAt, mtimeMs, size }],
+			]);
+
+			expect(previousSourceCtimeMs).toBeLessThan(
+				firstPlannedAt - WATCH_MTIME_MARGIN_MS,
+			);
+			expect(candidateCtimeMs).toBeGreaterThanOrEqual(
+				firstPlannedAt - WATCH_MTIME_MARGIN_MS,
+			);
+
+			const cycleStartedAt = firstPlannedAt + WATCH_CONFIRM_DELAY_MS;
+			const result = applyWatch(projectDir, {
+				cycleStartedAt,
+				getSourceCandidatePaths: () => [candidatePath],
+				pendingRemovals,
+			});
+
+			expect(fs.existsSync(stalePath)).toBe(true);
+			expect(result[0]?.verdicts).toStrictEqual([
+				{
+					path: stalePath,
+					reason: "source file changed",
+					retryAt: cycleStartedAt + WATCH_CONFIRM_DELAY_MS,
+					type: "heldBack",
+				},
+			]);
+		},
+	);
 
 	it("removes an output whose source candidate is unchanged since before it was first planned", ({
 		expect,

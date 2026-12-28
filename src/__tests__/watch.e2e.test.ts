@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { describe, it, vi } from "vitest";
 
-import { runTsc, startTscAfter } from "./cli.ts";
+import { runTsc, runTscAfter, startTscAfter } from "./cli.ts";
 import { pathExists, toPlatformSep, writeJson } from "./fs.ts";
 import { createProject, ISOLATED_COMPILER_OPTIONS } from "./project.ts";
 import { EXTENDED_E2E_TIMEOUT_MS } from "./timeouts.ts";
@@ -27,8 +27,31 @@ const SURVIVAL_WINDOW_MS = 4000;
 const FUTURE_MTIME_OFFSET_MS = 6000;
 const QUIET_WINDOW_MS = 4000;
 const MTIME_MARGIN_WAIT_MS = 1100;
+const configuredNodeVersion =
+	// eslint-disable-next-line n/no-process-env -- CI selects compatibility runtimes.
+	process.env["TSC_AFTER_EXPECTED_NODE_VERSION"];
+const expectedNodeVersion =
+	configuredNodeVersion === undefined || configuredNodeVersion === ""
+		? process.versions.node
+		: configuredNodeVersion;
+const watchNodeExecutable =
+	// eslint-disable-next-line n/no-process-env -- CI selects the supported watch runtime.
+	process.env["TSC_AFTER_WATCH_NODE_EXECUTABLE"] ?? process.execPath;
 
 describe("watch", { concurrent: false }, () => {
+	it.runIf(!supportsWatch(expectedNodeVersion))(
+		"refuses watch mode on Node.js below 20.19",
+		async ({ expect }) => {
+			const result = await runTscAfter(["--watch"], { allowFailure: true });
+
+			expect(result.exitCode).toBe(1);
+			expect(result.stderr).toBe(
+				`error: Refusing to watch input files: '--watch' requires Node.js 20.19 or newer, found ${expectedNodeVersion}.`,
+			);
+			expect(result.stdout).toBe("");
+		},
+	);
+
 	it(
 		"copies on startup and removes a stale output only after the confirmation delay",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
@@ -203,6 +226,7 @@ describe("watch", { concurrent: false }, () => {
 			await writeFile(join(projectDir, "tsconfig.json"), "{");
 			const watch = startTscAfter(["--watch", "--verbose"], {
 				cwd: projectDir,
+				nodeExecutable: watchNodeExecutable,
 				onTestFinished,
 			});
 			const failure = await watch.waitForLine(/^error: /v);
@@ -230,7 +254,11 @@ describe("watch", { concurrent: false }, () => {
 					"--copy",
 					"public/nested/missing.json:assets/missing.json",
 				],
-				{ cwd: projectDir, onTestFinished },
+				{
+					cwd: projectDir,
+					nodeExecutable: watchNodeExecutable,
+					onTestFinished,
+				},
 			);
 			const initialFailure = await watch.waitForLine(/^error: /v);
 
@@ -571,6 +599,7 @@ describe("watch", { concurrent: false }, () => {
 			const watch = startTscAfter(["--watch", "--verbose"], {
 				cwd: projectDir,
 				env: { HOME: join(projectDir, "dist") },
+				nodeExecutable: watchNodeExecutable,
 				onTestFinished,
 			});
 
@@ -613,10 +642,15 @@ async function startWatch(
 ) {
 	const watch = startTscAfter(
 		["--watch", ...(verbose ? ["--verbose"] : []), ...extraArgs],
-		{ cwd: projectDir, onTestFinished },
+		{ cwd: projectDir, nodeExecutable: watchNodeExecutable, onTestFinished },
 	);
 	await watch.waitForLine(READY_LINE);
 	return watch;
+}
+
+function supportsWatch(version: string): boolean {
+	const [major = 0, minor = 0] = version.split(".").map(Number);
+	return major > 20 || (major === 20 && minor >= 19);
 }
 
 /** Outputs written by the test must be older than the mtime margin, or the first cycle keeps them as fresh. */

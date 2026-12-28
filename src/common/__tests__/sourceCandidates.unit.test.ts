@@ -3,15 +3,17 @@ import { describe, it } from "vitest";
 
 import { getSourceCandidatePaths } from "../sourceCandidates.ts";
 
-const cleanupRootPath = path.resolve("/proj/dist");
 const configDirPath = path.resolve("/proj");
+const cleanupRootPath = path.join(configDirPath, "dist");
+const srcDirPath = path.join(configDirPath, "src");
+const typesDirPath = path.join(configDirPath, "types");
 const options = {
 	configDirPath,
 	outputDirPaths: [cleanupRootPath],
 	rootDir: configDirPath,
 	useCaseSensitiveFileNames: true,
 };
-const srcOptions = { ...options, rootDir: path.resolve("/proj/src") };
+const srcOptions = { ...options, rootDir: srcDirPath };
 
 function under(base: string, ...names: string[]) {
 	return names.map((name) => path.join(base, name));
@@ -68,7 +70,7 @@ describe(getSourceCandidatePaths, () => {
 
 		expect(result).toHaveLength(20);
 		expect(result.slice(0, 2)).toStrictEqual(
-			under("/proj/src", "a.ts", "a.tsx"),
+			under(srcDirPath, "a.ts", "a.tsx"),
 		);
 		expect(result).toContain(path.join(configDirPath, "a.ts"));
 	});
@@ -86,7 +88,7 @@ describe(getSourceCandidatePaths, () => {
 	it("includes a .js source for allowJs", ({ expect }) => {
 		expect(
 			getSourceCandidatePaths(path.join(cleanupRootPath, "a.js"), srcOptions),
-		).toContain(path.join("/proj/src", "a.js"));
+		).toContain(path.join(srcDirPath, "a.js"));
 	});
 
 	it("maps nested subdirectories", ({ expect }) => {
@@ -95,8 +97,8 @@ describe(getSourceCandidatePaths, () => {
 			srcOptions,
 		);
 
-		expect(result).toContain(path.join("/proj/src", "x", "y", "a.ts"));
-		expect(result).toContain(path.join("/proj", "x", "y", "a.mts"));
+		expect(result).toContain(path.join(srcDirPath, "x", "y", "a.ts"));
+		expect(result).toContain(path.join(configDirPath, "x", "y", "a.mts"));
 	});
 
 	it("includes the bare stem for arbitrary extension declarations", ({
@@ -107,7 +109,7 @@ describe(getSourceCandidatePaths, () => {
 				path.join(cleanupRootPath, "x.d.css.ts"),
 				options,
 			),
-		).toContain(path.join("/proj", "x.css"));
+		).toContain(path.join(configDirPath, "x.css"));
 	});
 
 	it("returns the mapped path for an unknown extension", ({ expect }) => {
@@ -117,8 +119,8 @@ describe(getSourceCandidatePaths, () => {
 				srcOptions,
 			),
 		).toStrictEqual([
-			path.join("/proj/src", "sub", "a.tsbuildinfo"),
-			path.join("/proj", "sub", "a.tsbuildinfo"),
+			path.join(srcDirPath, "sub", "a.tsbuildinfo"),
+			path.join(configDirPath, "sub", "a.tsbuildinfo"),
 		]);
 	});
 
@@ -126,35 +128,36 @@ describe(getSourceCandidatePaths, () => {
 		"maps %s in a declarationDir nested in outDir relative to the declarationDir",
 		(name, { expect }) => {
 			const result = getSourceCandidatePaths(
-				path.join("/proj/dist/types", name),
+				path.join(cleanupRootPath, "types", name),
 				{
 					...srcOptions,
 					outputDirPaths: [
-						path.resolve("/proj/dist"),
-						path.resolve("/proj/dist/types"),
+						cleanupRootPath,
+						path.join(cleanupRootPath, "types"),
 					],
 				},
 			);
 
-			expect(result).toContain(path.join("/proj/src", "foo.ts"));
-			expect(result).toContain(path.join("/proj/src", "types", "foo.ts"));
+			expect(result).toContain(path.join(srcDirPath, "foo.ts"));
+			expect(result).toContain(path.join(srcDirPath, "types", "foo.ts"));
 		},
 	);
 
 	it("maps a declarationDir outside outDir relative to the declarationDir", ({
 		expect,
 	}) => {
-		const result = getSourceCandidatePaths("/proj/types/foo.d.ts", {
+		const declarationPath = path.join(typesDirPath, "foo.d.ts");
+		const result = getSourceCandidatePaths(declarationPath, {
 			...srcOptions,
-			outputDirPaths: [path.resolve("/proj/dist"), path.resolve("/proj/types")],
+			outputDirPaths: [cleanupRootPath, typesDirPath],
 		});
 
 		expect(result).toStrictEqual(
-			getSourceCandidatePaths("/proj/types/foo.d.ts", {
+			getSourceCandidatePaths(declarationPath, {
 				...srcOptions,
-				outputDirPaths: [path.resolve("/proj/types")],
+				outputDirPaths: [typesDirPath],
 			}),
 		);
-		expect(result).toContain(path.join("/proj/src", "foo.ts"));
+		expect(result).toContain(path.join(srcDirPath, "foo.ts"));
 	});
 });

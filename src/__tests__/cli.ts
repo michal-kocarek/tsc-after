@@ -54,6 +54,7 @@ interface RunOptions {
 interface StartOptions {
 	cwd?: string;
 	env?: Record<string, string | undefined>;
+	nodeExecutable?: string;
 	onTestFinished: TestContext["onTestFinished"];
 }
 
@@ -119,7 +120,10 @@ export function startTscAfter(
 	args: readonly string[],
 	opts: StartOptions,
 ): TscAfterProcess {
-	const command = resolveTscAfterCommand(args);
+	const command = resolveTscAfterCommand(
+		args,
+		opts.nodeExecutable ?? process.execPath,
+	);
 	const subprocess = execa(command.file, command.args, {
 		...command.options,
 		buffer: false,
@@ -229,9 +233,11 @@ function matches(matcher: LineMatcher, line: string): boolean {
 			: line === matcher;
 }
 
-/** Picks source or the built bundle; shared by one-shot and long-running runs. */
-function resolveTscAfterCommand(args: readonly string[]) {
-	const nodeExecutable = getNodeExecutable();
+/** Picks source or the built bundle for the selected Node executable. */
+function resolveTscAfterCommand(
+	args: readonly string[],
+	nodeExecutable = getNodeExecutable(),
+) {
 	const env = { FORCE_COLOR: undefined, NO_COLOR: "1" };
 
 	// Run source under Vitest's Node for subprocess coverage; overrides may not support TypeScript.

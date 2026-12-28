@@ -11,6 +11,9 @@ COMMON COMMANDS
   tsc-after -p ./path/to/tsconfig.json
   Removes stale outputs of the TypeScript project located at the specified path.
 
+  concurrently -k "tsc -w" "tsc-after -w"
+  Runs cleanup alongside the TypeScript compiler in watch mode.
+
   tsc-after --copy src/schema.json:schema.json
   Removes stale outputs, then copies a file into 'outDir'.
 

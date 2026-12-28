@@ -18,7 +18,7 @@ It is tested against real `tsc` output on Linux and Windows.
 
 ## Why not `rm -rf dist && tsc`?
 
-- **No cleanup after a failed build.** With `tsc && tsc-after`, cleanup runs only after `tsc` succeeds.
+- **No cleanup after a failed build in a one-shot command.** With `tsc && tsc-after`, cleanup runs only after `tsc` succeeds.
 - **No wiped `outDir`.** Existing outputs aren't deleted before the build, so dependent packages, dev servers, and IDE type checking can continue to find them.
 - **Allow incremental builds.** With `incremental` or `composite`, the `.tsbuildinfo` file and unchanged outputs survive, so `tsc` re-emits only what changed.
 - **Quiet file watchers.** IDEs, `node --watch`, nodemon, and test runners avoid a full delete-and-recreate cycle.
@@ -59,6 +59,23 @@ tsc -p tsconfig.build.json && tsc-after -p tsconfig.build.json
 tsc && tsc-after --copy src/schema.json:schema.json
 ```
 
+## Watch mode
+
+Run the TypeScript compiler and cleanup companion together, for example with [`concurrently`](https://github.com/open-cli-tools/concurrently):
+
+```sh
+concurrently -k "tsc -w -p tsconfig.build.json" "tsc-after -w -p tsconfig.build.json"
+```
+
+Use the same project and output options for both processes; `tsc-after` cannot see compiler-only command-line options.
+
+- `--watch` cannot be combined with `--dry`; one-shot `--dry` is unchanged ([#28](https://github.com/michal-kocarek/tsc-after/issues/28)).
+- Watch mode delays stale-output removals by a few seconds ([#28](https://github.com/michal-kocarek/tsc-after/issues/28)).
+- Watch mode keeps an empty cleanup root ([#28](https://github.com/michal-kocarek/tsc-after/issues/28)).
+- Watch mode can clean during a failed build because it cannot observe compiler success ([#28](https://github.com/michal-kocarek/tsc-after/issues/28)).
+- TypeScript 7 extended-config changes take effect when another watched event starts a cycle ([#48](https://github.com/michal-kocarek/tsc-after/issues/48)).
+- Running `tsc-after --watch` without `tsc --watch` is unsupported ([#28](https://github.com/michal-kocarek/tsc-after/issues/28)).
+
 Now that `outDir` survives between builds, turn on [`incremental`](https://www.typescriptlang.org/tsconfig/#incremental) in your tsconfig, so `tsc` re-emits only what changed.
 
 ## Options
@@ -81,7 +98,7 @@ Now that `outDir` survives between builds, turn on [`incremental`](https://www.t
 `tsc-after` deletes files, so it is built to be predictable:
 
 - **Checked against `tsc`.** [Tests](./src/__tests__/emittedLayouts.e2e.test.ts) compile real projects and compare what `tsc-after` keeps with `tsc --listEmittedFiles`.
-- **Tested where you run it.** [CI](./.github/workflows/ci.yaml) tests representative combinations of Linux, Windows, and supported Node.js and TypeScript versions.
+- **Tested where you run it.** [CI](./.github/workflows/ci.yaml) tests representative combinations of Linux, macOS, Windows, and supported Node.js and TypeScript versions.
 - **Refuses rather than guesses.** It stops before changing any file when:
   - `outDir` is not set, or `noEmit` is enabled.
   - `outDir` or `declarationDir` is the current working directory or outside it, contains a source file of the project, or is reached through a symbolic link.
@@ -93,6 +110,7 @@ Now that `outDir` survives between builds, turn on [`incremental`](https://www.t
 
 ## Requirements
 
+- Watch mode requires Node.js 20.19.0 or newer ([#28](https://github.com/michal-kocarek/tsc-after/issues/28)).
 - TypeScript 4.2.4–6.x: minimum Node.js 16.19.
 - TypeScript 7.1.2–7.x: minimum Node.js 20.16.
 - Some Node.js releases are unsupported; see the [exact compatibility ranges](./.github/DEVELOPMENT.md#testing).

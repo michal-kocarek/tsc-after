@@ -21,6 +21,7 @@ Runtime compiler work is limited to parsing configuration and building a program
   Incorrect predictions can delete valid outputs; `emittedLayouts.e2e.test.ts` compares cleanup against `tsc --listEmittedFiles` across the supported version matrix.
 - **Refuse rather than guess:** Refuse cleanup with a clear error when output paths cannot be derived reliably.
   This protects files from deletion when a configuration is unsupported; safety and comparison tests check refusals and preserved outputs.
+- **Hold back rather than remove early in watch mode:** Keep an output for a later cycle whenever a removal could race a source file; see [ADR-0001](../docs/adr/0001-watch-cycles-hold-back-rather-than-remove-early.md).
 - **Validate before changing:** Planners (`resolveCleanupRoots`, `planCopy`, `planCleanup`) only read; apply steps (`applyCleanup`, `applyCopy`) run after every planner has succeeded.
   Run root-level checks before per-entry checks.
   A refusal then leaves the file system unchanged and reports the most basic problem first; e2e refusal tests assert an unchanged `readTree`.
@@ -28,7 +29,8 @@ Runtime compiler work is limited to parsing configuration and building a program
   Start refusals with `Refusing to <verb>`, then name the subject and the reason, e.g. `Refusing to copy 'src/x.json': it is inside outDir 'dist'.`
   Word invalid-argument errors like `tsc` (e.g. `Option '--noClean' cannot be specified without specifying option '--copy'.`), and pass TypeScript diagnostics through unchanged.
   Quote paths and values in single quotes, show paths relative to the current working directory with `displayPath`, and build repeated messages with small helpers in the module that throws them.
-- **Uniform summaries:** Start every summary line with `tsc-after:`, and take dry-run and real-run verbs ("Would copy" and "Copied") from the shared `verbs` table in `mainAction.ts`.
+- **Uniform summaries:** Start the summary message with `tsc-after:`, and take dry-run and real-run verbs ("Would copy" and "Copied") from the shared `verbs` table in `mainAction.ts`.
+  Watch mode prepends a local-time timestamp to status and cycle-summary lines; errors remain on stderr and verbose per-entry lines are not timestamped.
   Check new output text against existing wording before adding it, since example strings in plans or issues are illustrations rather than specifications.
 
 Cleanup removes only regular files and the directories it leaves empty; it skips symbolic links and entries on other devices inside a cleanup root.
@@ -37,6 +39,32 @@ Directory copy planning refuses the symbolic links, entries on other devices, an
 
 A copy is up to date when its size matches and its modified time differs from the source's by less than 1 ms.
 `applyCopy` preserves source access and modified times with `utimesSync` in seconds; old destinations are recopied once after upgrading, while coarse-time file systems can cause repeated copies.
+
+## Watch mode
+
+`tsc-after --watch` runs beside `tsc --watch`; it doesn't start or monitor the compiler, so cleanup is not gated on compiler success.
+Running the companion alone is unsupported ([ADR-0002](../docs/adr/0002-watch-mode-runs-beside-tsc-watch.md)).
+Both processes must use the same project and output options.
+
+Watch mode loads Chokidar 6.0.1's automatic backend without polling.
+On macOS, a file present in the initial scan may not produce an event before Chokidar's `ready` event, so startup reconciles the initial inventory before cleanup and watch replacement overlaps old and new watches until ready ([ADR-0004](../docs/adr/0004-watch-mode-uses-chokidar.md)).
+
+Watches cover cleanup roots recursively, copy sources, directories containing current source files, the selected config file's directory, and pre-7 extended config file directories.
+TypeScript 7 doesn't expose extended config paths, so an extended-config change is picked up by the next cycle started by another watched event ([#48](https://github.com/michal-kocarek/tsc-after/issues/48)).
+A missing path is observed through its nearest existing ancestor.
+A cycle refuses a recursive watch at or above the home directory or filesystem root, but later cycles continue.
+
+The watch-only Node.js minimum is 20.19.0; one-shot runs keep the existing minimums in `package.json`.
+Watch scheduling uses a 250 ms quiet period capped at 5 seconds.
+Plans that see changes are discarded; after five consecutive discards, retries are capped at one every 5 seconds.
+Removal requires two plans at least 2 seconds apart; `ctime` is compared with a 1-second margin for whole-second file systems.
+At most five follow-up cycles run without a new event, and entries with timestamps over 60 seconds in the future are not retried.
+Watch mode never removes an empty cleanup root.
+
+Use `--watch --dry` as an invalid-arguments case (exit code 2); one-shot `--dry` retains its existing meaning.
+An error or refusal ends only the current cycle, and a later event or scheduled follow-up can retry it.
+The watch E2E suite runs against Chokidar and the real CLI on Linux, macOS, and Windows; TypeScript 7.1 compatibility entries run on Linux and Windows.
+The filesystem `ctime` hold-back test uses real files and controlled plan times.
 
 ## Building
 
@@ -111,6 +139,8 @@ pnpm run test --run --coverage
 
 The E2E helper runs the TypeScript entrypoint under Vitest's Node runtime so Vitest can map child-process coverage to production source.
 When `TSC_AFTER_NODE_EXECUTABLE` selects another Node executable, the helper runs the built CLI instead; build first, and that subprocess does not contribute source coverage.
+Long-running watch tests use `TSC_AFTER_WATCH_NODE_EXECUTABLE` when set, or Vitest's Node runtime otherwise.
+CI sets it to Node.js 20.19.0 for the macOS minimum-version watch run.
 
 For compatibility testing with another Node executable, set `TSC_AFTER_NODE_EXECUTABLE` and `TSC_AFTER_EXPECTED_NODE_VERSION`.
 Both default to the Node version running Vitest:
@@ -130,9 +160,9 @@ TypeScript 4.2 is the oldest supported minor because earlier versions compute ou
 `README.md` gives users only a summary of these ranges; keep the exact bounds and their reasons here.
 
 Every entry of the CI test job runs the full unit and end-to-end suites together with coverage.
-The entries cover the locked TypeScript on Ubuntu and Windows, and on the lowest supported version of each Node.js line.
+The entries cover the locked TypeScript on Ubuntu and Windows, macOS with the watch-mode minimum Node.js, and the lowest supported version of each Node.js line.
 They also cover TypeScript 4.2.4 on Node.js 16.19.0 and TypeScript 7.1.2 on Node.js 20.16.0 and 22.3.0, the development runtime, and Windows.
-Vitest always runs on the development runtime from `package.json`; the Node.js entry selects the Node.js that runs `tsc` and `tsc-after`.
+Vitest always runs on the development runtime from `package.json`; the Node.js entry selects the one-shot CLI runtime, and the macOS entry selects Node.js 20.19.0 for watch E2E subprocesses.
 See the comments in `.github/workflows/ci.yaml` for the pairing rationale and the source of truth for the matrix.
 The `main branch required checks` ruleset requires `CI Gate` and `Conventional title`; `CI Gate` fails unless every job in its `needs` succeeds, so add each CI job that should block merging to its `needs` instead of listing it in the ruleset.
 Repository admins and deploy keys can bypass both checks on PRs and direct pushes, so use the bypass only when the checks cannot run.
