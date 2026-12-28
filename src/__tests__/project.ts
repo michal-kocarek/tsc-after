@@ -40,12 +40,9 @@ const tscPath = join(
 	dirname(require.resolve("typescript/package.json")),
 	"bin/tsc",
 );
-const tscAfterSourcePath = resolve(
-	repositoryRoot,
-	"src/entrypoints/tscAfter.ts",
-);
-const tscAfterBundlePath = resolve(repositoryRoot, "bin/tsc-after.js");
-const TS_EMITTED_FILE_PREFIX = "TSFILE:"; // cspell:ignore TSFILE
+const tscAfterSourcePath = resolve(repositoryRoot, "src/cli.ts");
+const tscAfterPath = resolve(repositoryRoot, "bin/tsc-after.js");
+const TS_EMITTED_FILE_PREFIX = "TSFILE:";
 
 interface ProjectOptions {
 	fixtureDir?: string;
@@ -159,6 +156,7 @@ export async function runTscAfter(
 	};
 
 	// Run source under Vitest's Node for subprocess coverage; overrides may not support TypeScript.
+	// Note: supported Node 16 and 18 cannot execute TypeScript source directly
 	const result =
 		nodeExecutable === process.execPath
 			? await execa(tscAfterSourcePath, args, {
@@ -166,7 +164,7 @@ export async function runTscAfter(
 					node: true,
 					nodePath: nodeExecutable,
 				})
-			: await execa(nodeExecutable, [tscAfterBundlePath, ...args], runOptions);
+			: await execa(nodeExecutable, [tscAfterPath, ...args], runOptions);
 
 	result.stdout = stripVTControlCharacters(result.stdout);
 	result.stderr = stripVTControlCharacters(result.stderr);
