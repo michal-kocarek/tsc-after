@@ -2,7 +2,7 @@ import os from "node:os";
 import path from "node:path";
 
 import type { CleanupPlan, PendingRemoval } from "../common/cleanup.ts";
-import type { Watches, WatchHandlers, WatchTarget } from "../common/watch.ts";
+import type { WatchHandlers, WatchTarget } from "../common/watch.ts";
 
 import { resolveCleanupRoots } from "../common/cleanup.ts";
 import { displayPath, lstatIfExists, realpath } from "../common/paths.ts";
@@ -18,11 +18,7 @@ import {
 	printError,
 	printStatus,
 } from "../common/util.ts";
-import {
-	createWatches,
-	replaceWatches,
-	resolveWatchTargets,
-} from "../common/watch.ts";
+import { createWatchLifecycle, resolveWatchTargets } from "../common/watch.ts";
 import {
 	applyCycle,
 	type CyclePlan,
@@ -53,8 +49,6 @@ export async function watchAction(args: ParsedCliArgs): Promise<void> {
 	const compiler = await loadCompiler();
 	const { noClean, project: projectPath, verbose } = args.values;
 	const pendingRemovals = new Map<string, PendingRemoval>();
-	let watches: undefined | Watches;
-	let watchesFailed = false;
 	let hasAnnouncedConfig = false;
 	let hasReportedCycle = false;
 
@@ -66,52 +60,28 @@ export async function watchAction(args: ParsedCliArgs): Promise<void> {
 			printError(
 				`Watching failed: ${error instanceof Error ? error.message : String(error)}`,
 			);
-			// Only cycles install watches, so the next cycle rebuilds them without racing a replacement.
-			watchesFailed = true;
 			controller.notifyChange();
 		},
 	};
-
-	/** Installs watches for `targets`, rebuilding them from scratch after a watcher error. */
-	async function installWatches(targets: readonly WatchTarget[]) {
-		if (watches === undefined) {
-			watches = await createWatches(targets, handlers);
-			return;
-		}
-		if (!watchesFailed) {
-			watches = await replaceWatches(watches, targets, handlers);
-			return;
-		}
-		const previous = watches;
-		watchesFailed = false;
-		try {
-			watches = await createWatches(targets, handlers);
-		} catch (error) {
-			watchesFailed = true;
-			throw error;
-		}
-		await previous.close();
-	}
+	const watchLifecycle = createWatchLifecycle(handlers);
 
 	/** Lets a session whose first load failed recover when the config or a copy source appears. */
-	async function installFallbackWatches(): Promise<void> {
+	function getFallbackWatchTargets(): WatchTarget[] {
 		const configPath = path.resolve(cwd, projectPath);
-		await installWatches(
-			resolveWatchTargets({
-				cleanupRootPaths: [],
-				configFilePaths: [
-					lstatIfExists(configPath)?.isDirectory() === true
-						? path.join(configPath, "tsconfig.json")
-						: configPath,
-				],
-				copySourcePaths: args.copyEntries.map(({ source }) =>
-					path.resolve(cwd, source),
-				),
-				homeDirPath: os.homedir(),
-				sourceFileNames: [],
-				useCaseSensitiveFileNames: compiler.useCaseSensitiveFileNames,
-			}),
-		);
+		return resolveWatchTargets({
+			cleanupRootPaths: [],
+			configFilePaths: [
+				lstatIfExists(configPath)?.isDirectory() === true
+					? path.join(configPath, "tsconfig.json")
+					: configPath,
+			],
+			copySourcePaths: args.copyEntries.map(({ source }) =>
+				path.resolve(cwd, source),
+			),
+			homeDirPath: os.homedir(),
+			sourceFileNames: [],
+			useCaseSensitiveFileNames: compiler.useCaseSensitiveFileNames,
+		});
 	}
 
 	async function prepare(cycleStartedAt: number): Promise<PreparedCycle> {
@@ -123,7 +93,7 @@ export async function watchAction(args: ParsedCliArgs): Promise<void> {
 					`Using tsconfig: ${displayPath(cwd, project.configFilePath)}`,
 				);
 			}
-			await installWatches(
+			await watchLifecycle.install(
 				resolveWatchTargets({
 					cleanupRootPaths: resolveCleanupRoots(project, cwd).map(
 						({ path: rootPath }) => rootPath,
@@ -144,11 +114,7 @@ export async function watchAction(args: ParsedCliArgs): Promise<void> {
 			const plan = planCycle(args, project, cwd);
 			return { apply: () => apply(plan, project, cycleStartedAt) };
 		} catch (error) {
-			await (
-				watches === undefined
-					? installFallbackWatches()
-					: installWatches(watches.targets)
-			).catch(() => undefined);
+			await watchLifecycle.recover(getFallbackWatchTargets);
 			throw error;
 		}
 	}
@@ -211,7 +177,7 @@ export async function watchAction(args: ParsedCliArgs): Promise<void> {
 
 	async function closeResources(): Promise<void> {
 		try {
-			await watches?.close();
+			await watchLifecycle.close();
 		} finally {
 			compiler.close();
 		}

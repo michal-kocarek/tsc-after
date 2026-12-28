@@ -34,6 +34,15 @@ export interface WatchInputs {
 	useCaseSensitiveFileNames: boolean;
 }
 
+export interface WatchLifecycle {
+	/** Closes the current watches. */
+	close(): Promise<void>;
+	/** Installs or reconciles targets, keeping current watches until replacements are ready. */
+	install(targets: readonly WatchTarget[]): Promise<void>;
+	/** Rebuilds failed watches or lazily installs fallback targets; recovery errors are suppressed. */
+	recover(fallbackTargets: () => readonly WatchTarget[]): Promise<void>;
+}
+
 export interface WatchTarget {
 	path: string;
 	recursive: boolean;
@@ -180,6 +189,56 @@ export async function replaceWatches(
 		throw error;
 	}
 	return replacement;
+}
+
+/** Owns active watches and their recovery after watcher errors or failed cycles. */
+export function createWatchLifecycle(handlers: WatchHandlers): WatchLifecycle {
+	let watches: undefined | Watches;
+	let failed = false;
+	const lifecycleHandlers: WatchHandlers = {
+		onChange: handlers.onChange,
+		onError: (error) => {
+			failed = true;
+			handlers.onError(error);
+		},
+	};
+
+	async function install(targets: readonly WatchTarget[]): Promise<void> {
+		if (watches === undefined) {
+			watches = await createWatches(targets, lifecycleHandlers);
+			return;
+		}
+		if (!failed) {
+			watches = await replaceWatches(watches, targets, lifecycleHandlers);
+			return;
+		}
+
+		const previous = watches;
+		failed = false;
+		try {
+			watches = await createWatches(targets, lifecycleHandlers);
+		} catch (error) {
+			failed = true;
+			throw error;
+		}
+		await previous.close();
+	}
+
+	async function recover(
+		fallbackTargets: () => readonly WatchTarget[],
+	): Promise<void> {
+		try {
+			await install(watches?.targets ?? fallbackTargets());
+		} catch {
+			// Recovery is best-effort; the original cycle error remains authoritative.
+		}
+	}
+
+	async function close(): Promise<void> {
+		await watches?.close();
+	}
+
+	return { close, install, recover };
 }
 
 function assertSafeRecursiveWatch(

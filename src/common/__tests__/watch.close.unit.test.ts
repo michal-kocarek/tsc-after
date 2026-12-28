@@ -7,11 +7,18 @@ import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, it, vi } from "vitest";
 
-import { createWatches, replaceWatches } from "../watch.ts";
+import type { WatchTarget } from "../watch.ts";
+
+import {
+	createWatches,
+	createWatchLifecycle,
+	replaceWatches,
+} from "../watch.ts";
 
 const mockedWatch = vi.hoisted(() => vi.fn<typeof chokidarWatch>());
 const watchers: TestWatcher[] = [];
 const closeOperations: (() => Promise<void>)[] = [];
+const readyOperations: ((watcher: TestWatcher) => void)[] = [];
 
 vi.mock(import("chokidar"), async (importOriginal) => ({
 	...(await importOriginal()),
@@ -21,6 +28,7 @@ vi.mock(import("chokidar"), async (importOriginal) => ({
 function setUpWatchers(): void {
 	watchers.length = 0;
 	closeOperations.length = 0;
+	readyOperations.length = 0;
 	mockedWatch.mockImplementation((paths) => {
 		const close = closeOperations[watchers.length] ?? (() => Promise.resolve());
 		const watcher = new TestWatcher(
@@ -31,6 +39,126 @@ function setUpWatchers(): void {
 		return watcher;
 	});
 }
+
+describe(createWatchLifecycle, { concurrent: false }, () => {
+	beforeEach(setUpWatchers);
+
+	it("uses fallback targets only when no watches exist", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		const dir = createTempDir(onTestFinished);
+		const lifecycle = createWatchLifecycle({
+			onChange: () => undefined,
+			onError: () => undefined,
+		});
+		const fallbackTargets = vi.fn<() => readonly WatchTarget[]>(() => [
+			{ path: dir, recursive: true },
+		]);
+		onTestFinished(() => lifecycle.close());
+
+		await lifecycle.recover(fallbackTargets);
+
+		expect(fallbackTargets).toHaveBeenCalledExactlyOnceWith();
+		expect(watchers).toHaveLength(1);
+	});
+
+	it("reuses current targets after a cycle fails", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		const currentDir = createTempDir(onTestFinished);
+		const fallbackDir = createTempDir(onTestFinished);
+		const lifecycle = createWatchLifecycle({
+			onChange: () => undefined,
+			onError: () => undefined,
+		});
+		const fallbackTargets = vi.fn<() => readonly WatchTarget[]>(() => [
+			{ path: fallbackDir, recursive: true },
+		]);
+		onTestFinished(() => lifecycle.close());
+
+		await lifecycle.install([{ path: currentDir, recursive: true }]);
+		await lifecycle.recover(fallbackTargets);
+
+		expect(fallbackTargets).not.toHaveBeenCalled();
+		expect(watchers).toHaveLength(1);
+	});
+
+	it("rebuilds failed watches using their existing targets", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		const currentDir = createTempDir(onTestFinished);
+		const fallbackDir = createTempDir(onTestFinished);
+		const onError = vi.fn<(error: unknown) => void>();
+		const lifecycle = createWatchLifecycle({
+			onChange: () => undefined,
+			onError,
+		});
+		const fallbackTargets = vi.fn<() => readonly WatchTarget[]>(() => [
+			{ path: fallbackDir, recursive: true },
+		]);
+		onTestFinished(() => lifecycle.close());
+
+		await lifecycle.install([{ path: currentDir, recursive: true }]);
+		const failedWatcher = requireWatcher(
+			watchers[0],
+			"Expected a watcher to be installed.",
+		);
+		const error = new Error("watcher failed");
+		failedWatcher.emit("error", error);
+
+		await lifecycle.recover(fallbackTargets);
+
+		expect(onError).toHaveBeenCalledExactlyOnceWith(error);
+		expect(fallbackTargets).not.toHaveBeenCalled();
+		expect(watchers).toHaveLength(2);
+		expect(failedWatcher.closeStarted).toBe(true);
+	});
+
+	it("retains errors reported during a replacement", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		const currentDir = createTempDir(onTestFinished);
+		const replacementDir = createTempDir(onTestFinished);
+		const fallbackDir = createTempDir(onTestFinished);
+		const lifecycle = createWatchLifecycle({
+			onChange: () => undefined,
+			onError: () => undefined,
+		});
+		const fallbackTargets = vi.fn<() => readonly WatchTarget[]>(() => [
+			{ path: fallbackDir, recursive: true },
+		]);
+		let replacementWatcherToReady: TestWatcher | undefined;
+		onTestFinished(() => lifecycle.close());
+
+		await lifecycle.install([{ path: currentDir, recursive: true }]);
+		readyOperations.push((watcher) => {
+			replacementWatcherToReady = watcher;
+		});
+		const replacing = lifecycle.install([
+			{ path: replacementDir, recursive: true },
+		]);
+		await vi.waitFor(() => {
+			expect(replacementWatcherToReady).toBeDefined();
+		});
+		const replacementWatcher = requireWatcher(
+			replacementWatcherToReady,
+			"Expected replacement watches to start.",
+		);
+		replacementWatcher.emit("error", new Error("replacement failed"));
+		replacementWatcher.emit("ready");
+		await replacing;
+
+		await lifecycle.recover(fallbackTargets);
+
+		expect(fallbackTargets).not.toHaveBeenCalled();
+		expect(watchers).toHaveLength(3);
+		expect(watchers[1]?.closeStarted).toBe(true);
+	});
+});
 
 describe(createWatches, { concurrent: false }, () => {
 	beforeEach(setUpWatchers);
@@ -127,7 +255,12 @@ class TestWatcher extends FSWatcher {
 		super();
 		this.paths = paths;
 		this.closeOperation = close;
-		queueMicrotask(() => this.emit("ready"));
+		const readyOperation = readyOperations.shift();
+		if (readyOperation === undefined) {
+			queueMicrotask(() => this.emit("ready"));
+		} else {
+			readyOperation(this);
+		}
 	}
 
 	override close(): Promise<void> {
@@ -167,4 +300,14 @@ function createTempDir(onTestFinished: TestContext["onTestFinished"]): string {
 		fs.rmSync(dir, { force: true, recursive: true });
 	});
 	return dir;
+}
+
+function requireWatcher(
+	watcher: TestWatcher | undefined,
+	message: string,
+): TestWatcher {
+	if (watcher === undefined) {
+		throw new Error(message);
+	}
+	return watcher;
 }
