@@ -1,5 +1,10 @@
 {
 	"$schema": "https://raw.githubusercontent.com/streetsidesoftware/cspell/main/packages/cspell-types/cspell.schema.json",
+	"cache": {
+		"cacheLocation": ".tmp/.cspellcache",
+		"cacheStrategy": "metadata",
+		"useCache": true
+	},
 	"dictionaries": ["npm", "node", "typescript"],
 	"language": "en",
 	"ignorePaths": [
