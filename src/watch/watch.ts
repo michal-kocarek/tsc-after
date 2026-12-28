@@ -1,14 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { UserError } from "./errors.ts";
+import { UserError } from "../common/errors.ts";
 import {
 	escapeControlCharacters,
 	isPathInside,
 	lstatIfExists,
 	normalizePathForComparison,
 	realpath,
-} from "./paths.ts";
+} from "../common/paths.ts";
 
 export interface Watches {
 	close(): Promise<void>;

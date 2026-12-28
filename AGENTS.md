@@ -6,9 +6,7 @@
 
 ## Code layout
 
-- `src/entrypoints/`: command-line entrypoints.
-- `src/tasks/`: main actions an entrypoint runs (`mainAction`, `help`, `version`).
-- `src/common/`: shared helpers and everything else.
+- For code placement and dependency ownership, follow the [code ownership map](.github/DEVELOPMENT.md#code-ownership).
 
 ## Code style
 

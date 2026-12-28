@@ -29,7 +29,7 @@ Runtime compiler work is limited to parsing configuration and building a program
   Start refusals with `Refusing to <verb>`, then name the subject and the reason, e.g. `Refusing to copy 'src/x.json': it is inside outDir 'dist'.`
   Word invalid-argument errors like `tsc` (e.g. `Option '--noClean' cannot be specified without specifying option '--copy'.`), and pass TypeScript diagnostics through unchanged.
   Quote paths and values in single quotes, show paths relative to the current working directory with `displayPath`, and build repeated messages with small helpers in the module that throws them.
-- **Uniform summaries:** Start the summary message with `tsc-after:`, and take dry-run and real-run verbs ("Would copy" and "Copied") from the shared `verbs` table in `mainAction.ts`.
+- **Uniform summaries:** Start the summary message with `tsc-after:`, and take dry-run and real-run verbs ("Would copy" and "Copied") from the shared `verbs` table in `cycle.ts`.
   Watch mode prepends a local-time timestamp to status and cycle-summary lines; errors remain on stderr and verbose per-entry lines are not timestamped.
   Check new output text against existing wording before adding it, since example strings in plans or issues are illustrations rather than specifications.
 
@@ -39,6 +39,13 @@ Directory copy planning refuses the symbolic links, entries on other devices, an
 
 A copy is up to date when its size matches and its modified time differs from the source's by less than 1 ms.
 `applyCopy` preserves source access and modified times with `utimesSync` in seconds; old destinations are recopied once after upgrading, while coarse-time file systems can cause repeated copies.
+
+## Code ownership
+
+[`src/cli.ts`](../src/cli.ts) selects a runnable task from `src/tasks/`; task modules do not call each other.
+The [`run`](../src/tasks/run.ts) and [`watch`](../src/tasks/watch.ts) tasks use [`src/cycle.ts`](../src/cycle.ts) for shared planning, application, and reporting.
+The watch task coordinates watch-specific lifecycle, scheduling, and source-candidate logic in `src/watch/` with the shared cycle.
+`src/common/` holds reusable project, cleanup, copy, path, and utility logic used directly by the tasks and the cycle, so this map is not a rigid dependency stack.
 
 ## Watch mode
 

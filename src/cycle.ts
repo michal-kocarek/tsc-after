@@ -1,3 +1,5 @@
+import type { Project } from "./common/project.ts";
+
 import {
 	applyCleanup,
 	type CleanupPlan,
@@ -5,13 +7,12 @@ import {
 	planCleanup,
 	resolveCleanupRoots,
 	type WatchCleanupOptions,
-} from "../common/cleanup.ts";
-import { binName } from "../common/constants.ts";
-import { applyCopy, type CopyPlan, planCopy } from "../common/copy.ts";
-import { assertUnreachable } from "../common/errors.ts";
-import { displayPath, realpath } from "../common/paths.ts";
-import { loadProject, type Project } from "../common/project.ts";
-import { type ParsedCliArgs, print, styleText } from "../common/util.ts";
+} from "./common/cleanup.ts";
+import { binName } from "./common/constants.ts";
+import { applyCopy, type CopyPlan, planCopy } from "./common/copy.ts";
+import { assertUnreachable } from "./common/errors.ts";
+import { displayPath } from "./common/paths.ts";
+import { type ParsedCliArgs, print, styleText } from "./common/util.ts";
 
 const verbs = {
 	dry: {
@@ -49,26 +50,6 @@ export interface ReportCycleOptions {
 	/** Prints summary lines; verbose detail lines are always printed plain. */
 	printSummary: (message: string) => void;
 	verbose: boolean;
-}
-
-export async function mainAction(args: ParsedCliArgs): Promise<void> {
-	const cwd = realpath(process.cwd());
-	const project = await loadProject(args.values.project, cwd);
-	print(`Using tsconfig: ${displayPath(cwd, project.configFilePath)}`);
-
-	const { dry, noClean, verbose } = args.values;
-	const result = applyCycle(planCycle(args, project, cwd), {
-		dry,
-		noClean,
-		watch: undefined,
-	});
-	reportCycle(result, cwd, {
-		dry,
-		hasCopyEntries: args.copyEntries.length > 0,
-		noClean,
-		printSummary: print,
-		verbose,
-	});
 }
 
 /** Plans copying and cleanup without changing anything. */

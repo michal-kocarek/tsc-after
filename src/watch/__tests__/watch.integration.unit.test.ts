@@ -5,7 +5,7 @@ import { describe, it, vi } from "vitest";
 
 import type { Watches, WatchHandlers } from "../watch.ts";
 
-import { realpath } from "../paths.ts";
+import { realpath } from "../../common/paths.ts";
 import { createWatches, replaceWatches } from "../watch.ts";
 
 const TEST_TIMEOUT_MS = 30_000;

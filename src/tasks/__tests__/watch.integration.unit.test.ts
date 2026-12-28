@@ -13,7 +13,7 @@ import {
 } from "../../__tests__/project.ts";
 import { EXTENDED_E2E_TIMEOUT_MS } from "../../__tests__/timeouts.ts";
 import { parseArgs } from "../../common/util.ts";
-import { watchAction } from "../watchAction.ts";
+import { watch } from "../watch.ts";
 
 const WAIT_FOR_WATCH_MS = 10_000;
 const mockedWatch = vi.hoisted(() => vi.fn<typeof chokidarWatch>());
@@ -23,7 +23,7 @@ vi.mock(import("chokidar"), async (importOriginal) => ({
 	watch: mockedWatch,
 }));
 
-describe(watchAction, { concurrent: false }, () => {
+describe(watch, { concurrent: false }, () => {
 	it(
 		"reports a watcher close failure instead of re-raising the shutdown signal",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
@@ -46,7 +46,7 @@ describe(watchAction, { concurrent: false }, () => {
 				const projectDir = await createProject(task);
 				process.chdir(projectDir);
 				const closeError = new Error("watcher close failed");
-				completion = watchAction(parseArgs(["--watch"])).then(
+				completion = watch(parseArgs(["--watch"])).then(
 					() => undefined,
 					(error: unknown) => error,
 				);
@@ -104,7 +104,7 @@ describe(watchAction, { concurrent: false }, () => {
 			try {
 				const projectDir = await createProject(task);
 				process.chdir(projectDir);
-				completion = watchAction(parseArgs(["--watch"])).then(
+				completion = watch(parseArgs(["--watch"])).then(
 					() => undefined,
 					(error: unknown) => error,
 				);
@@ -175,7 +175,7 @@ describe(watchAction, { concurrent: false }, () => {
 				await mkdir(join(projectDir, "public"));
 				await writeFile(join(projectDir, "public/initial.txt"), "initial");
 
-				session = watchAction(
+				session = watch(
 					parseArgs(["--watch", "--verbose", "--copy", "public:assets"]),
 				);
 				completion = session.then(

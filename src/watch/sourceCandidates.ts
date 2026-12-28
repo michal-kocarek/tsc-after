@@ -1,8 +1,8 @@
 import path from "node:path";
 
-import type { Project } from "./project.ts";
+import type { Project } from "../common/project.ts";
 
-import { isPathInside } from "./paths.ts";
+import { isPathInside } from "../common/paths.ts";
 
 export interface SourceCandidateOptions {
 	/** Directory of the project's config file. */

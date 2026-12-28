@@ -11,7 +11,7 @@ import type {
 	AppliedCycle,
 	PreparedCycle,
 	WatchController,
-} from "../watchController.ts";
+} from "../controller.ts";
 
 import {
 	WATCH_DEBOUNCE_MS,
@@ -22,7 +22,7 @@ import {
 	WATCH_MAX_FUTURE_SKEW_MS,
 } from "../../common/constants.ts";
 import { UserError } from "../../common/errors.ts";
-import { createWatchController } from "../watchController.ts";
+import { createWatchController } from "../controller.ts";
 
 const READY_LINE = "Watching for file changes.";
 const LONG_WAIT_MS = 120_000;

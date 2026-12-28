@@ -5,8 +5,8 @@ import { describe, it } from "vitest";
 
 import type { WatchInputs } from "../watch.ts";
 
-import { UserError } from "../errors.ts";
-import { realpath } from "../paths.ts";
+import { UserError } from "../../common/errors.ts";
+import { realpath } from "../../common/paths.ts";
 import { loadChokidar, resolveWatchTargets } from "../watch.ts";
 
 describe(loadChokidar, () => {

@@ -2,15 +2,11 @@ import os from "node:os";
 import path from "node:path";
 
 import type { CleanupPlan, PendingRemoval } from "../common/cleanup.ts";
-import type { WatchHandlers, WatchTarget } from "../common/watch.ts";
+import type { WatchHandlers, WatchTarget } from "../watch/watch.ts";
 
 import { resolveCleanupRoots } from "../common/cleanup.ts";
 import { displayPath, lstatIfExists, realpath } from "../common/paths.ts";
 import { loadProjectWithCompiler, type Project } from "../common/project.ts";
-import {
-	getOutputDirPaths,
-	getSourceCandidatePaths,
-} from "../common/sourceCandidates.ts";
 import { loadCompiler } from "../common/typescript/loadCompiler.ts";
 import {
 	assertWatchSupported,
@@ -18,18 +14,22 @@ import {
 	printError,
 	printStatus,
 } from "../common/util.ts";
-import { resolveWatchTargets, WatchLifecycle } from "../common/watch.ts";
 import {
 	applyCycle,
 	type CyclePlan,
 	planCycle,
 	reportCycle,
-} from "./mainAction.ts";
+} from "../cycle.ts";
 import {
 	type AppliedCycle,
 	createWatchController,
 	type PreparedCycle,
-} from "./watchController.ts";
+} from "../watch/controller.ts";
+import {
+	getOutputDirPaths,
+	getSourceCandidatePaths,
+} from "../watch/sourceCandidates.ts";
+import { resolveWatchTargets, WatchLifecycle } from "../watch/watch.ts";
 
 const SHUTDOWN_SIGNALS = [
 	"SIGINT",
@@ -42,7 +42,7 @@ type Verdict = CleanupPlan[number]["verdicts"][number];
  * Runs `tsc-after --watch` until a shutdown signal arrives, then ends the
  * process by that signal like `tsc --watch` does; rejects on an unexpected error.
  */
-export async function watchAction(args: ParsedCliArgs): Promise<void> {
+export async function watch(args: ParsedCliArgs): Promise<void> {
 	assertWatchSupported(process.versions.node);
 
 	const cwd = realpath(process.cwd());
