@@ -4,13 +4,15 @@ import ts from "typescript";
 import type { Compiler, ParsedProject } from "./compiler.ts";
 
 import { UserError } from "../errors.ts";
-import { isPathInside } from "../paths.ts";
 import { TYPESCRIPT_6_0, typescriptVersion } from "./version.ts";
 
 type ConfigFileMetadata = Pick<
 	ts.TsConfigSourceFile,
 	"extendedSourceFiles" | "fileName"
 >;
+
+const COMMON_SOURCE_DIRECTORY_ERROR =
+	"Cannot determine the effective rootDir because TypeScript's Program.getCommonSourceDirectory method is unavailable or returned a non-string value.";
 
 /** Uses the `typescript` API for TypeScript 4.2 through 6.x. */
 export class TypeScriptPre7Compiler implements Compiler {
@@ -40,18 +42,7 @@ export class TypeScriptPre7Compiler implements Compiler {
 		const sourceFileNames = sourceFiles.map(
 			(sourceFile) => sourceFile.fileName,
 		);
-		const rootDirSourceFileNames = sourceFiles
-			.filter((sourceFile) => !sourceFile.isDeclarationFile)
-			.map((sourceFile) => sourceFile.fileName);
-		const rootDir =
-			parsedCommandLine.options.rootDir ??
-			(typescriptVersion >= TYPESCRIPT_6_0
-				? path.dirname(configFilePath)
-				: (getProgramCommonSourceDirectory(program) ??
-					this.getCommonSourceDirectory(
-						rootDirSourceFileNames,
-						this.useCaseSensitiveFileNames,
-					)));
+		const rootDir = this.getRootDir(parsedCommandLine, configFilePath, program);
 
 		return {
 			extendedConfigFilePaths: getExtendedConfigFilePaths(parsedCommandLine),
@@ -61,33 +52,6 @@ export class TypeScriptPre7Compiler implements Compiler {
 			rootDir: path.resolve(path.dirname(configFilePath), rootDir),
 			sourceFileNames,
 		};
-	}
-
-	private getCommonSourceDirectory(
-		fileNames: string[],
-		useCaseSensitiveFileNames: boolean,
-	): string {
-		if (fileNames.length === 0) {
-			return ts.sys.getCurrentDirectory();
-		}
-
-		const firstFileName = fileNames[0];
-		if (firstFileName === undefined) {
-			return ts.sys.getCurrentDirectory();
-		}
-		let commonDir = path.resolve(path.dirname(firstFileName));
-		for (const fileName of fileNames.slice(1)) {
-			const sourceDir = path.dirname(fileName);
-			while (!isPathInside(commonDir, sourceDir, useCaseSensitiveFileNames)) {
-				const parentDir = path.dirname(commonDir);
-				if (parentDir === commonDir) {
-					return ts.sys.getCurrentDirectory();
-				}
-				commonDir = parentDir;
-			}
-		}
-
-		return commonDir;
 	}
 
 	private getOutputPaths(
@@ -120,6 +84,26 @@ export class TypeScriptPre7Compiler implements Compiler {
 
 		return outputPaths;
 	}
+
+	private getRootDir(
+		parsedCommandLine: ts.ParsedCommandLine,
+		configFilePath: string,
+		program: ts.Program,
+	) {
+		// TypeScript 6 defaults rootDir to the tsconfig directory; earlier versions
+		// infer the common source directory unless composite is enabled.
+		// Ref: https://www.typescriptlang.org/docs/handbook/release-notes/typescript-6-0.html#rootdir-now-defaults-to-
+
+		if (parsedCommandLine.options.rootDir !== undefined) {
+			return parsedCommandLine.options.rootDir;
+		}
+
+		if (typescriptVersion >= TYPESCRIPT_6_0) {
+			return path.dirname(configFilePath);
+		}
+
+		return getProgramCommonSourceDirectory(program);
+	}
 }
 
 function getExtendedConfigFilePaths(
@@ -131,16 +115,35 @@ function getExtendedConfigFilePaths(
 		: [];
 }
 
-function getProgramCommonSourceDirectory(
-	program: ts.Program,
-): string | undefined {
-	const method: unknown = Reflect.get(program, "getCommonSourceDirectory");
-	if (typeof method !== "function") {
-		return undefined;
+/**
+ * Call private `getCommonSourceDirectory` method on TypeScript program instance.
+ */
+function getProgramCommonSourceDirectory(program: ts.Program): string {
+	// Method is present in our supported TS version range, despite being private.
+	// Verify in call-time as well that it exists and returns string.
+
+	if (!hasTsProgramGetCommonSourceDirectoryMethod(program)) {
+		throw new UserError(COMMON_SOURCE_DIRECTORY_ERROR);
 	}
 
-	const rootDir: unknown = Reflect.apply(method, program, []);
-	return typeof rootDir === "string" ? rootDir : undefined;
+	const rootDir: unknown = program.getCommonSourceDirectory();
+	if (typeof rootDir !== "string") {
+		throw new UserError(COMMON_SOURCE_DIRECTORY_ERROR);
+	}
+
+	return rootDir;
+}
+
+/**
+ * Check if TypeScript program instance has `getCommonSourceDirectory` method.
+ */
+function hasTsProgramGetCommonSourceDirectoryMethod(
+	program: ts.Program,
+): program is ts.Program & { getCommonSourceDirectory: () => unknown } {
+	return (
+		"getCommonSourceDirectory" in program &&
+		typeof program.getCommonSourceDirectory === "function"
+	);
 }
 
 function isConfigFileMetadata(value: unknown): value is ConfigFileMetadata {
@@ -177,11 +180,11 @@ function isDeclarationFileName(fileName: string): boolean {
 }
 
 function parseCommandLine(configFilePath: string): ts.ParsedCommandLine {
-	const formatHost: ts.FormatDiagnosticsHost = {
+	const formatHost = {
 		getCanonicalFileName: (fileName) => fileName,
 		getCurrentDirectory: () => process.cwd(),
 		getNewLine: () => ts.sys.newLine,
-	};
+	} satisfies ts.FormatDiagnosticsHost;
 	const checkConfigFile = (filePath: string) => {
 		// Before TS 7, a backslash path makes readConfigFile fail a debug assertion
 		// on Windows instead of reporting the diagnostic; TS 7 accepts both forms.

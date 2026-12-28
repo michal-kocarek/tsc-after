@@ -105,6 +105,23 @@ describe(loadProject, () => {
 		);
 	});
 
+	it("returns the config directory as the rootDir for a composite project", async ({
+		expect,
+		onTestFinished,
+	}) => {
+		const projectDir = createTempProject(onTestFinished, {
+			"nested/src/index.ts": "export const value = 1;",
+			"nested/tsconfig.json": JSON.stringify({
+				compilerOptions: { composite: true, outDir: "dist" },
+				include: ["src"],
+			}),
+		});
+
+		const project = await loadProject("nested", projectDir);
+
+		expect(project.rootDir).toBe(path.join(projectDir, "nested"));
+	});
+
 	it("returns JavaScript, declaration, and map output paths", async ({
 		expect,
 		onTestFinished,
