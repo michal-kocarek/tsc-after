@@ -10,7 +10,8 @@ describe(assertUnreachable, () => {
 		let thrownError: unknown;
 
 		try {
-			Reflect.apply(assertUnreachable, undefined, [value]);
+			// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- Forcing typecast to test error
+			assertUnreachable(value as never);
 		} catch (error) {
 			thrownError = error;
 		}
