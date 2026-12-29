@@ -248,6 +248,63 @@ describe(applyCleanup, () => {
 		},
 	);
 
+	it.skipIf(process.platform === "win32")(
+		"keeps an output when a source candidate path contains a symbolic-link loop",
+		({ expect, onTestFinished }) => {
+			const projectDir = createTempDir(onTestFinished);
+			const stalePath = createOldFile(
+				projectDir,
+				"dist/loop/stale.js",
+				"stale",
+			);
+			const safety = new WatchRemovalSafety();
+			applyWatch(projectDir, safety, CYCLE_MS);
+			fs.mkdirSync(path.join(projectDir, "src"));
+			fs.symlinkSync("loop", path.join(projectDir, "src/loop"), "dir");
+
+			const cycleStartedAt = CYCLE_MS + WATCH_CONFIRM_DELAY_MS;
+			const result = applyWatch(projectDir, safety, cycleStartedAt);
+
+			expect(fs.existsSync(stalePath)).toBe(true);
+			expect(result[0]?.verdicts).toStrictEqual([
+				{
+					path: stalePath,
+					reason: "source file changed",
+					retryAt: cycleStartedAt + WATCH_CONFIRM_DELAY_MS,
+					type: "heldBack",
+				},
+				{
+					path: path.join(projectDir, "dist/loop"),
+					reason: "directory not empty",
+					type: "skipped",
+				},
+			]);
+
+			const repeatedLoopAt = cycleStartedAt + WATCH_CONFIRM_DELAY_MS;
+			const repeatedLoopResult = applyWatch(projectDir, safety, repeatedLoopAt);
+
+			expect(fs.existsSync(stalePath)).toBe(true);
+			expect(repeatedLoopResult[0]?.verdicts).toStrictEqual([
+				{
+					path: stalePath,
+					reason: "source file changed",
+					retryAt: repeatedLoopAt + WATCH_CONFIRM_DELAY_MS,
+					type: "heldBack",
+				},
+				{
+					path: path.join(projectDir, "dist/loop"),
+					reason: "directory not empty",
+					type: "skipped",
+				},
+			]);
+
+			fs.unlinkSync(path.join(projectDir, "src/loop"));
+			applyWatch(projectDir, safety, repeatedLoopAt + WATCH_CONFIRM_DELAY_MS);
+
+			expect(fs.existsSync(stalePath)).toBe(false);
+		},
+	);
+
 	it("keeps an output whose source candidate was created after it was first planned", ({
 		expect,
 		onTestFinished,

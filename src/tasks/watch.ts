@@ -5,6 +5,7 @@ import type { CleanupPlan } from "../common/cleanup.ts";
 import type { WatchHandlers, WatchTarget } from "../watch/watch.ts";
 
 import { resolveCleanupRoots } from "../common/cleanup.ts";
+import { isNodeErrorOf } from "../common/errors.ts";
 import { displayPath, lstatIfExists, realpath } from "../common/paths.ts";
 import { loadProjectWithCompiler, type Project } from "../common/project.ts";
 import { loadCompiler } from "../common/typescript/loadCompiler.ts";
@@ -65,12 +66,19 @@ export async function watch(args: ParsedCliArgs): Promise<void> {
 	/** Lets a session whose first load failed recover when the config or a copy source appears. */
 	function getFallbackWatchTargets(): WatchTarget[] {
 		const configPath = path.resolve(cwd, projectPath);
+		let isDirectory = false;
+		try {
+			isDirectory = lstatIfExists(configPath)?.isDirectory() === true;
+		} catch (error) {
+			if (!isNodeErrorOf(error, Error, "ELOOP")) {
+				throw error;
+			}
+			// A looped config path must still recover by watching its accessible ancestor.
+		}
 		return resolveWatchTargets({
 			cleanupRootPaths: [],
 			configFilePaths: [
-				lstatIfExists(configPath)?.isDirectory() === true
-					? path.join(configPath, "tsconfig.json")
-					: configPath,
+				isDirectory ? path.join(configPath, "tsconfig.json") : configPath,
 			],
 			copySourcePaths: args.copyEntries.map(({ source }) =>
 				path.resolve(cwd, source),

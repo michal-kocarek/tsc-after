@@ -19,13 +19,15 @@ describe("select-ci-matrix CLI", () => {
 
 		expect(result.status).toBe(0);
 		expect(result.stderr).toContain(
-			"Selected 5 test matrix entries for pull_request.",
+			"Selected 7 test matrix entries for pull_request.",
 		);
 		expect(result.stdout.startsWith("matrix=")).toBe(true);
 		expect(JSON.parse(result.stdout.slice("matrix=".length))).toStrictEqual({
 			include: [
 				{ os: "linux" },
 				{ os: "windows", saveCache: true },
+				{ node: "20.19.0", os: "macos", saveCache: true },
+				{ os: "macos", typescript: "7.1.2" },
 				{ node: "16.19.0", os: "linux", typescript: "4.2.4" },
 				{ os: "linux", prFull: true, typescript: "7.1.2" },
 				{ os: "windows", typescript: "7.1.2" },
@@ -38,7 +40,7 @@ describe("select-ci-matrix CLI", () => {
 
 		expect(result.status).toBe(0);
 		expect(result.stderr).toContain(
-			"Selected 15 test matrix entries for push.",
+			"Selected 16 test matrix entries for push.",
 		);
 		expect(result.stdout.startsWith("matrix=")).toBe(true);
 		expect(JSON.parse(result.stdout.slice("matrix=".length))).toStrictEqual({
@@ -46,6 +48,7 @@ describe("select-ci-matrix CLI", () => {
 				{ os: "linux" },
 				{ os: "windows", saveCache: true },
 				{ node: "20.19.0", os: "macos", saveCache: true },
+				{ os: "macos", typescript: "7.1.2" },
 				{ node: "16.19.0", os: "linux" },
 				{ node: "18.11.0", os: "linux" },
 				{ node: "20.0.0", os: "linux" },

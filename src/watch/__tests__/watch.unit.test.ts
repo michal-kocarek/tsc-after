@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, it } from "vitest";
+import { describe, it, vi } from "vitest";
 
 import type { WatchInputs } from "../watch.ts";
 
@@ -87,6 +87,64 @@ describe(resolveWatchTargets, () => {
 				}),
 			),
 		).toStrictEqual([{ path: dir, recursive: false }]);
+	});
+
+	it.skipIf(process.platform === "win32")(
+		"watches an accessible ancestor when a copy source path contains a symbolic-link loop",
+		({ expect, onTestFinished }) => {
+			const dir = createTempDir(onTestFinished);
+			fs.symlinkSync("loop", path.join(dir, "loop"), "dir");
+
+			expect(
+				resolveWatchTargets(
+					createInputs(dir, {
+						copySourcePaths: [path.join(dir, "loop", "file")],
+					}),
+				),
+			).toStrictEqual([{ path: dir, recursive: false }]);
+		},
+	);
+
+	it.skipIf(process.platform === "win32")(
+		"watches an accessible ancestor when a config path contains a symbolic-link loop",
+		({ expect, onTestFinished }) => {
+			const dir = createTempDir(onTestFinished);
+			const loopPath = path.join(dir, "loop");
+			fs.symlinkSync("loop", loopPath, "dir");
+
+			expect(
+				resolveWatchTargets(
+					createInputs(dir, {
+						configFilePaths: [path.join(loopPath, "tsconfig.json")],
+					}),
+				),
+			).toStrictEqual([{ path: dir, recursive: false }]);
+		},
+	);
+
+	it("propagates filesystem errors other than ELOOP", ({
+		expect,
+		onTestFinished,
+	}) => {
+		const dir = createTempDir(onTestFinished);
+		const sourcePath = path.join(dir, "source.json");
+		const originalLstatSync = fs.lstatSync;
+		// Keep the shared filesystem spy synchronous to avoid exposing it to concurrent tests.
+		using lstatSync = vi
+			.spyOn(fs, "lstatSync")
+			.mockImplementation((filePath) => {
+				if (path.resolve(String(filePath)) === sourcePath) {
+					throw Object.assign(new Error("Permission denied"), {
+						code: "EACCES",
+					});
+				}
+				return originalLstatSync(filePath);
+			});
+
+		expect(() =>
+			resolveWatchTargets(createInputs(dir, { copySourcePaths: [sourcePath] })),
+		).toThrow("Permission denied");
+		expect(lstatSync).toHaveBeenCalledWith(sourcePath);
 	});
 
 	it.skipIf(process.platform === "win32")(

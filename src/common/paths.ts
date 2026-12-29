@@ -6,6 +6,11 @@ import { isNodeErrorOf } from "./errors.ts";
 export type DirEntryKind =
 	"differentDevice" | "directory" | "file" | "symbolicLink" | "unknown";
 
+export interface PathMatcher {
+	add: (filePath: string) => void;
+	has: (filePath: string) => boolean;
+}
+
 export interface UnsafeDirectoryComponent {
 	path: string;
 	reason: "notDirectory" | "symbolicLink";
@@ -28,6 +33,100 @@ export function classifyDirEntry(
 		return "directory";
 	}
 	return "unknown";
+}
+
+/** Matches existing paths using filesystem identity for Unicode spelling variants. */
+export function createExistingPathMatcher(
+	paths: readonly string[],
+	useCaseSensitiveFileNames: boolean,
+): (filePath: string) => boolean {
+	return createPathMatcher(paths, {
+		conservative: false,
+		useCaseSensitiveFileNames,
+	}).has;
+}
+
+/** Also matches Unicode variants that may share contents or are both missing. */
+export function createPotentialPathMatcher(
+	paths: readonly string[],
+	useCaseSensitiveFileNames: boolean,
+): PathMatcher {
+	return createPathMatcher(paths, {
+		conservative: true,
+		useCaseSensitiveFileNames,
+	});
+}
+
+function createPathMatcher(
+	paths: readonly string[],
+	{
+		conservative,
+		useCaseSensitiveFileNames,
+	}: { conservative: boolean; useCaseSensitiveFileNames: boolean },
+): PathMatcher {
+	const exactPaths = new Set<string>();
+	const unicodeVariants = new Map<string, string[]>();
+	const add = (filePath: string): void => {
+		const normalizedPath = normalizePathForComparison(
+			filePath,
+			useCaseSensitiveFileNames,
+		);
+		exactPaths.add(normalizedPath);
+		const unicodeKey = normalizedPath.normalize("NFD");
+		const variants = unicodeVariants.get(unicodeKey) ?? [];
+		variants.push(filePath);
+		unicodeVariants.set(unicodeKey, variants);
+	};
+	for (const filePath of paths) {
+		add(filePath);
+	}
+
+	const has = (filePath: string): boolean => {
+		const normalizedPath = normalizePathForComparison(
+			filePath,
+			useCaseSensitiveFileNames,
+		);
+		if (exactPaths.has(normalizedPath)) {
+			return true;
+		}
+		const variants = unicodeVariants.get(normalizedPath.normalize("NFD"));
+		if (variants === undefined) {
+			return false;
+		}
+		const stat = lstatIfExists(filePath);
+		if (stat === undefined) {
+			return (
+				conservative &&
+				variants.some((variant) => lstatIfExists(variant) === undefined)
+			);
+		}
+		return variants.some((variant) => {
+			const variantStat = lstatIfExists(variant);
+			if (variantStat?.dev !== stat.dev || variantStat.ino !== stat.ino) {
+				return false;
+			}
+			if (conservative) {
+				return true;
+			}
+			const parentStat = fs.statSync(path.dirname(filePath));
+			const variantParentStat = fs.statSync(path.dirname(variant));
+			if (
+				parentStat.dev !== variantParentStat.dev ||
+				parentStat.ino !== variantParentStat.ino
+			) {
+				return false;
+			}
+			const name = path.basename(filePath);
+			const variantName = path.basename(variant);
+			if (name === variantName) {
+				return true;
+			}
+			// Two names in one directory can be distinct hard links to the same file.
+			const names = fs.readdirSync(path.dirname(filePath));
+			return !names.includes(name) || !names.includes(variantName);
+		});
+	};
+	return { add, has };
 }
 
 /**
@@ -104,6 +203,40 @@ export function isPathInside(
 		normalizedFilePath.startsWith(
 			ensureTrailingDirectorySeparator(normalizedDirPath),
 		)
+	);
+}
+
+/** Use only for refusals: missing Unicode variants may refer to the same entry. */
+export function isPossiblyInside(
+	dirPath: string,
+	filePath: string,
+	useCaseSensitiveFileNames: boolean,
+): boolean {
+	if (isPathInside(dirPath, filePath, useCaseSensitiveFileNames)) {
+		return true;
+	}
+	const normalizedDirPath = normalizePathForComparison(
+		dirPath,
+		useCaseSensitiveFileNames,
+	).normalize("NFD");
+	const normalizedFilePath = normalizePathForComparison(
+		filePath,
+		useCaseSensitiveFileNames,
+	).normalize("NFD");
+	if (!isPathInside(normalizedDirPath, normalizedFilePath, true)) {
+		return false;
+	}
+	const relativePath = path.relative(normalizedDirPath, normalizedFilePath);
+	let ancestorPath = path.resolve(filePath);
+	for (
+		let remaining = relativePath.split(path.sep).filter(Boolean).length;
+		remaining > 0;
+		remaining--
+	) {
+		ancestorPath = path.dirname(ancestorPath);
+	}
+	return createPotentialPathMatcher([dirPath], useCaseSensitiveFileNames).has(
+		ancestorPath,
 	);
 }
 

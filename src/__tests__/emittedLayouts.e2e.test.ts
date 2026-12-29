@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { describe, it } from "vitest";
 
 import { typescriptVersion } from "../common/typescript/version.ts";
-import { listEmittedFiles, runTscAfter } from "./cli.ts";
+import { listEmittedFiles, runTsc, runTscAfter } from "./cli.ts";
 import { pathExists, readTree, toPlatformSep, writeJson } from "./fs.ts";
 import {
 	createProject,
@@ -255,6 +255,27 @@ const emittedLayouts: EmittedLayout[] = [
 		staleFiles: ["types/.tsc-after-stale.d.ts"],
 	},
 	...defaultRootDirLayouts,
+	{
+		compilerOptions: {
+			checkJs: true,
+			declaration: true,
+			declarationMap: true,
+			rootDir: "src",
+			sourceMap: true,
+		},
+		expectedEmittedFileSuffixes: [
+			"helper.js",
+			"helper.js.map",
+			"helper.d.ts",
+			"helper.d.ts.map",
+		],
+		include: ["src"],
+		name: "checkJs without allowJs: preserves JavaScript, declarations, and maps",
+		sourceFiles: {
+			"src/a.ts": "export const value = 1;",
+			"src/helper.js": "export const helper = true;",
+		},
+	},
 	{
 		expectedEmittedFileSuffixes: ["src/lib.js", "scripts/tool.js"],
 		include: ["src", "scripts"],
@@ -647,6 +668,35 @@ describe("emitted output layouts", { tags: ["extended"] }, () => {
 			).resolves.toBe(configContents);
 		},
 	);
+
+	it("does not emit JavaScript when allowJs is explicitly false with checkJs", async ({
+		expect,
+		task,
+	}) => {
+		const projectDir = await createProject(task);
+		await writeFile(
+			join(projectDir, "src/helper.js"),
+			"export const helper = true;",
+		);
+		await writeJson(projectDir, "tsconfig.json", {
+			compilerOptions: {
+				...ISOLATED_COMPILER_OPTIONS,
+				allowJs: false,
+				checkJs: true,
+				outDir: "dist",
+				rootDir: "src",
+			},
+			include: ["src"],
+		});
+
+		const result = await runTsc([], { allowFailure: true, cwd: projectDir });
+
+		expect(result.exitCode).not.toBe(0);
+		expect(result.stdout).toContain("TS5052");
+		await expect(pathExists(join(projectDir, "dist/helper.js"))).resolves.toBe(
+			false,
+		);
+	});
 
 	it("accepts inherited rootDir", async ({ expect, task }) => {
 		const projectDir = await createProject(task);

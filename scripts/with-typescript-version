@@ -65,13 +65,14 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# Keep tar options compatible with both GNU tar and macOS tar; --null reads names literally.
 if ! git -C "$project_dir" ls-files --cached --others --exclude-standard -z -- \
 	| while IFS= read -r -d '' path; do
 		if [[ -e "$project_dir/$path" || -L "$project_dir/$path" ]]; then
 			printf '%s\0' "$path"
 		fi
 	done \
-	| tar --null --verbatim-files-from --no-recursion -C "$project_dir" --files-from=- -cf - \
+	| tar --null --no-recursion -C "$project_dir" --files-from=- -cf - \
 	| tar -C "$snapshot_dir" -xf -; then
 	printf '%s\n' "Could not copy the Git-selected project files into snapshot directory $snapshot_dir." >&2
 	exit 1

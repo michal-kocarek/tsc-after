@@ -22,6 +22,7 @@
 ## TypeScript compiler API
 
 - For compiler, cleanup, copy, or CLI output changes, follow the [Design standards](.github/DEVELOPMENT.md#design-standards).
+- For TypeScript version research on input selection, emit eligibility, or output artifacts, consult [`docs/typescript-behavior.md`](docs/typescript-behavior.md); record non-obvious findings with primary-source links and verified version bounds, and distinguish possible outputs from files observed in one run.
 - Initialize the TypeScript 7.1 beta `typescript/sync` API (for example, with `api.parseCommandLine([])`) before calling `getCanonicalFileName`; otherwise it throws `API has not been initialized` instead of providing case-sensitivity information.
 
 ## Type assertions

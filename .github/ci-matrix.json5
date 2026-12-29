@@ -13,8 +13,10 @@
 		{ os: "linux", pr: true },
 		// Locked TypeScript and the default Node.js runtime on Windows.
 		{ os: "windows", pr: true, saveCache: true },
-		// Exercise the real watch implementation at its minimum supported Node.js version on macOS.
-		{ os: "macos", node: "20.19.0", saveCache: true },
+		// Exercise watch mode at its minimum supported Node.js version and TypeScript 6 on macOS.
+		{ os: "macos", node: "20.19.0", pr: true, saveCache: true },
+		// Run the Unicode-path E2E probe with TypeScript 7 on macOS for every PR.
+		{ os: "macos", pr: true, typescript: "7.1.2" },
 		// Check the package's oldest supported Node.js version; keep in sync with engines.node.
 		{ os: "linux", node: "16.19.0" },
 		// Check the oldest supported Node.js 18 release.
