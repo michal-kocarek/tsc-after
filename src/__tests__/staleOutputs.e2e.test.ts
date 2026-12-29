@@ -18,7 +18,7 @@ const WATCH_OPTIONS_CONFIG_LOCATIONS = [
 	{ configLocation: "inherited" },
 ] as const;
 
-describe("stale outputs", () => {
+describe("stale outputs", { tags: ["extended"] }, () => {
 	it("retains emitted JavaScript, declarations, and maps", async ({
 		expect,
 		task,

@@ -1,5 +1,8 @@
 # Market Research: TypeScript Build Output Cleanup Tools
 
+This is a research snapshot, not a current market or adoption report.
+It was refreshed on 2026-12-29 for project status; search counts and other dated measurements below retain their original collection dates.
+
 ## Executive Summary
 
 When developing in TypeScript with `tsc` or `tsc --watch`, deleting, renaming, or refactoring source files leaves orphaned compilation artifacts (`.js`, `.d.ts`, `.js.map`, `.d.ts.map`) in the build output directory (`outDir` / `dist`).
@@ -11,8 +14,11 @@ This causes serious developer friction:
 - Runtime import errors when converting modules (e.g., `foo.ts` -> `foo/index.ts`).
 - Developers forced to run full nukes (`rimraf dist && tsc`), eliminating the performance advantages of incremental builds and `tsc --watch`.
 
-This document synthesizes ecosystem research, community demand on GitHub, the official TypeScript team stance, and product opportunities for a modern TypeScript post-build companion (`tsc-after` — see [`product.md`](./product.md) for the product brief).
-Cleaning is enabled by default; opt-in `--copy` support for additional artifacts in `outDir` is planned, not implemented.
+This document synthesizes ecosystem research, community demand on GitHub, the TypeScript team's stance in cited discussions, and the original product opportunity for a TypeScript post-build companion (`tsc-after` — see [`product.md`](./product.md) for the product brief).
+
+As of 2026-12-29, the current project supports one-shot cleanup and `--copy` for files and directory contents.
+The watch companion has merged in [PR #56](https://github.com/michal-kocarek/tsc-after/pull/56) and is ready to release, but is not included in the latest release, v1.0.2.
+The ecosystem counts below are historical measurements, not current adoption figures.
 
 ---
 
@@ -28,20 +34,18 @@ The issue of stale emit files in `tsc` has been documented and actively discusse
 - **[#43193](https://github.com/microsoft/TypeScript/issues/43193):** _"Allow prepending `--watch` with `--clean` in CLI `--build` mode"_
 - **[#30602](https://github.com/microsoft/TypeScript/issues/30602) / [#13722](https://github.com/microsoft/TypeScript/issues/13722):** Incremental builds and deleted generated files.
 
-### Official Core Team Stance
+### TypeScript Team Stance and Upstream Status
 
-The TypeScript team (Ryan Cavanaugh, Jake Bailey, Sheetal Kamat) has repeatedly declined PRs and closed feature requests as **`not_planned`** or **`Out of Scope`**.
+The cited TypeScript issue discussions show a cautious stance toward deleting files, including concern about removing outputs that may have been written by other tools.
+That history is not a guarantee that native cleanup will never be implemented.
 
-Key reasons provided by the TypeScript maintainers:
+One concrete attempt was [microsoft/typescript-go#2710](https://github.com/microsoft/typescript-go/pull/2710), a February 2026 PR proposing stale-output cleanup in the Go-native compiler's watch mode.
+It was closed unmerged on 2026-02-10; maintainer Jake Bailey said the change was outside the repository's [scope of acceptable changes](https://github.com/microsoft/typescript-go/blob/main/CONTRIBUTING.md#scope-of-acceptable-changes).
+That explains the closure of this contribution, but does not establish a permanent product decision.
 
-1. **Strict File-Deletion Conservatism:** The compiler avoids destructive filesystem operations.
-   The core team's philosophy is: _"We're intentionally extremely conservative (as in, 'don't') about deleting files... outputs not version-controlled -> `git clean` or `rimraf` should be sufficient."_
-2. **Ambiguity in `outDir`:** `tsc` cannot reliably distinguish files it generated from assets, vendor scripts, or files written by other build steps.
-3. **`tsc --watch` Architectural Constraints:** Incremental builders maintain diff-based programs; cross-session and cross-process output tracking introduces significant compiler complexity and performance overhead.
-4. **Behavioral Parity:** `tsc --watch` is designed to emulate looping `tsc`; special-casing file deletions only in watch mode violates compiler design consistency.
-
-**Takeaway:** There is zero risk of this functionality being built into `tsc` in the foreseeable future.
-The opportunity space is stable.
+A separate [microsoft/TypeScript#65626](https://github.com/microsoft/TypeScript/pull/65626) link in [issue #61056](https://github.com/microsoft/TypeScript/issues/61056) currently returns 404.
+Its content and status could not be verified, and there is no evidence that it is the same PR as `typescript-go#2710`.
+Recheck upstream before making claims about whether native watch cleanup is planned.
 
 ---
 
@@ -49,18 +53,16 @@ The opportunity space is stable.
 
 Several micro-tools were created over the years, many announced directly within TypeScript issue #16057:
 
-| Tool                                               | Status / Last Update | Stars / Downloads  | Limitations & Gaps                                                                           |
-| :------------------------------------------------- | :------------------- | :----------------- | :------------------------------------------------------------------------------------------- |
-| **`ts-cleaner`** (`TarVK/ts-cleaner`)              | v1.0.5 (Dec 2019)    | 12 stars, ~7k/mo   | Unmaintained; crashes if `dist` missing; no `tsconfig.json` resolution (`rootDir`/`outDir`). |
-| **`ts-purify`** (`insidewhy/ts-purify`)            | v3.0.5 (Nov 2021)    | ~1.5k/mo           | Built to fix `ts-cleaner` bugs, but requires external system dependency (`fb-watchman`).     |
-| Abandoned.                                         |
-| **`ts-clean-built`** (`whitecolor/ts-clean-built`) | v1.3.1 (May 2022)    | 10 stars           | CLI to clean outdated outputs; lacks active maintenance and monorepo awareness.              |
-| **`typemon`** (`crestanzio/typemon`)               | v2.0.0 (Feb 2021)    | 3 stars            | Custom file watcher for rename/delete events to run parallel with `tsc --watch`.             |
-| Unmaintained.                                      |
-| **`tsc-clear`** (`SignorMassimo/tsc-clear`)        | Jul 2025             | 19 dl/mo           | Written in Rust, reads `tsconfig.json`, but **Windows-only** and zero market adoption.       |
-| **`ts-clean`** (`koa-next/ts-clean`)               | Dec 2019             | 3 stars, 16 issues | Abandoned prototype.                                                                         |
-| **`tsc-cleaner`**                                  | v0.0.3               | 4 dl/mo            | Generic rimraf-style wrapper; not `tsconfig`-aware, no selective pruning.                    |
-| **`@dobesv/clean-dest`**                           | May 2025             | 0 stars            | Generic directory mirror/cleaner; not TypeScript or `tsconfig`-aware.                        |
+| Tool                                               | Status / Last Update | Stars / Downloads  | Limitations & Gaps                                                                                  |
+| :------------------------------------------------- | :------------------- | :----------------- | :-------------------------------------------------------------------------------------------------- |
+| **`ts-cleaner`** (`TarVK/ts-cleaner`)              | v1.0.5 (Dec 2019)    | 12 stars, ~7k/mo   | Unmaintained; crashes if `dist` missing; no `tsconfig.json` resolution (`rootDir`/`outDir`).        |
+| **`ts-purify`** (`insidewhy/ts-purify`)            | v3.0.5 (Nov 2021)    | ~1.5k/mo           | Abandoned; built to fix `ts-cleaner` bugs, but requires external system dependency (`fb-watchman`). |
+| **`ts-clean-built`** (`whitecolor/ts-clean-built`) | v1.3.1 (May 2022)    | 10 stars           | CLI to clean outdated outputs; lacks active maintenance and monorepo awareness.                     |
+| **`typemon`** (`crestanzio/typemon`)               | v2.0.0 (Feb 2021)    | 3 stars            | Unmaintained; custom file watcher for rename/delete events to run parallel with `tsc --watch`.      |
+| **`tsc-clear`** (`SignorMassimo/tsc-clear`)        | Jul 2025             | 19 dl/mo           | Written in Rust, reads `tsconfig.json`, but **Windows-only** with low recorded downloads.           |
+| **`ts-clean`** (`koa-next/ts-clean`)               | Dec 2019             | 3 stars, 16 issues | Abandoned prototype.                                                                                |
+| **`tsc-cleaner`**                                  | v0.0.3               | 4 dl/mo            | Generic rimraf-style wrapper; not `tsconfig`-aware, no selective pruning.                           |
+| **`@dobesv/clean-dest`**                           | May 2025             | 0 stars            | Generic directory mirror/cleaner; not TypeScript or `tsconfig`-aware.                               |
 
 _(Note: Tools like `knip` or `ts-prune` identify unused **source** code, not orphaned **build** outputs)._
 
@@ -69,7 +71,7 @@ _(Note: Tools like `knip` or `ts-prune` identify unused **source** code, not orp
 ## Common Workarounds & Why They Fall Short
 
 1. **`rimraf dist && tsc` / `del-cli dist && tsc`**
-   - _Drawback:_ Completely blows away `.tsbuildinfo` and compiler caches, forcing slow full re-compilations on every cycle.
+   - _Drawback:_ Removes all outputs, including `.tsbuildinfo` when stored there, and can force full recompilation.
 2. **`tsc --build --clean`**
    - _Drawback:_ Deletes _all_ outputs across project references, not just orphaned files.
      Not hookable into standard `tsc --watch` workflows.
@@ -110,38 +112,27 @@ npm downloads can't answer this: `rimraf` (~672M/month) is mostly pulled in tran
 
 ---
 
-## Market Opportunity & Key Differentiators
+## Current Product Scope
 
-Past tools failed because they were single-author, one-off scripts that lacked deep TypeScript configuration awareness, safety guards, and ongoing maintenance.
+The original product vision has changed as implementation progressed; use this section, not the historical competitive analysis, to describe current behavior.
 
-### Key Differentiators for a Winning Tool:
+### Implemented in the current project
 
-1. **Native `tsconfig.json` Resolution:**
-   - Automatically parse `outDir`, `rootDir`, `declarationDir`, `emitDeclarationOnly`, `allowJs`, `include`, `exclude`, and `extends`.
-   - No manual globbing or path flags required for 95% of standard projects.
-2. **Comprehensive Output Mapping:**
-   - Maps `.ts` / `.tsx` / `.mts` / `.cts` / `.js` to their corresponding `.js`, `.mjs`, `.cjs`, `.d.ts`, `.d.mts`, `.d.cts`, `.js.map`, `.d.ts.map` artifacts.
-   - Automatically removes now-empty output directories.
-3. **Monorepo & Composite Project Support:**
-   - Understand `composite: true`, `references` (`tsconfig.json`), and multi-package layouts.
-4. **Safety-First Architecture:**
-   - `--dry-run` flag showing exactly what would be removed.
-   - Strict containment: refuse to operate outside verified `outDir` directories to prevent accidental data loss.
-   - Respect `.gitignore` and ignore non-TypeScript assets unless configured.
-5. **Seamless Execution Modes:**
-   - **One-shot CLI:** Run post-build (`tsc && tsc-after`).
-   - **Watch Mode Companion:** Lightweight watcher (using modern fs events) that operates alongside `tsc --watch` without crashing on file churn.
-   - **Programmatic Node.js API:** For integration into custom build scripts.
+- One-shot cleanup uses the selected TypeScript project's emitted-file information to decide which entries to keep.
+- `--dry` previews removals and copies, and safety checks constrain cleanup and copy paths.
+- `--copy` supports individual files and directory contents.
+
+### Not supported or not yet released
+
+- `outFile` is unsupported, and project references are not followed automatically.
+- `--copy` does not support glob patterns.
+- TypeScript 7 watch mode does not monitor extended-config changes on its own ([issue #48](https://github.com/michal-kocarek/tsc-after/issues/48)).
+- The watch companion is merged in [PR #56](https://github.com/michal-kocarek/tsc-after/pull/56) and ready for release, but is not yet in a published release.
+- A programmatic Node.js API is not part of the current CLI.
 
 ---
 
-## Naming Research
-
-The chosen name is now `tsc-after`, covering default cleaning and planned opt-in artifact copying via `--copy`; see [`product.md`](./product.md).
-The research below records the earlier cleanup-only `tsc-clean` proposal and historical alternatives, not the current naming decision.
-The availability check below has been corrected after discovering the existing `tsc_clean` package; it does not verify availability of `tsc-after`.
-
-### What the community calls the action
+## What the community calls the action
 
 Word counts across all comments in TypeScript issues #16057, #61056, #36648, #43193 and #30602 (~48k characters of discussion):
 
@@ -157,28 +148,3 @@ Word counts across all comments in TypeScript issues #16057, #61056, #36648, #43
 | `prune` / `sweep` / `tidy` / `purge` / `orphan` |           0 |
 
 Issue titles themselves use the same vocabulary: _"Cleaning Target Files on Source Deletion"_ (#16057) and _"doesn't clean files from output folder"_ (#36648). `clean` is unambiguously the community's word, and `--clean` is the flag people ask `tsc` for.
-
-### npm availability (rechecked against `registry.npmjs.org` on 2026-09-27)
-
-| Candidate                                                                                                                         | Status            | Notes                                                                                                                                         |
-| :-------------------------------------------------------------------------------------------------------------------------------- | :---------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tsc-clean`                                                                                                                       | ⛔ Blocked        | Registry 404, but collides with existing `tsc_clean` under npm's punctuation-only moniker rule.                                               |
-| `@michal-kocarek/tsc-clean`                                                                                                       | ✅ 404            | Scoped route preserving the project and CLI name, if the publisher controls that npm scope.                                                   |
-| `tsc-reap`                                                                                                                        | ✅ 404            | Short unscoped fallback; punctuation variants also returned 404.                                                                              |
-| `tsc-cleanup`                                                                                                                     | ✅ 404            | Descriptive unscoped option; punctuation variants also returned 404.                                                                          |
-| `tsc-sweep`, `tsc-tidy`, `tsc-gc`, `tsc-stale`, `tsc-janitor`, `tsc-broom`, `tsc-scrub`, `tsc-purge`, `tsc-vacuum`, `tsc-orphans` | ✅ Free           | Rejected: zero vocabulary match with the issue threads.                                                                                       |
-| `tsc-prune`                                                                                                                       | ✅ Free           | Rejected: too close to `ts-prune` (popular unused-exports tool).                                                                              |
-| `dist-prune`, `dist-sweep`, `tidy-dist`                                                                                           | ✅ Free           | Rejected: assume `dist` as `outDir`.                                                                                                          |
-| `outdir-prune`, `emit-prune`, `prune-emit`, `stale-emit`                                                                          | ✅ Free           | Rejected: precise but awkward, no `tsc` association.                                                                                          |
-| `tsweep`, `tscrub`, `tsbroom`, `orphaned`                                                                                         | ✅ Free           | Rejected: brandable but not self-explanatory in a scripts list.                                                                               |
-| `ts-cleaner`                                                                                                                      | ❌ Taken          | `TarVK/ts-cleaner`, ~7k dl/mo, unmaintained since 2019.                                                                                       |
-| `ts-clean`                                                                                                                        | ❌ Taken          | `koa-next/ts-clean`, 915 dl/mo, abandoned Dec 2019.                                                                                           |
-| `tsc_clean`                                                                                                                       | ❌ Taken          | v1.0.0, a separate tool described as "tsc & remove all js comments".                                                                          |
-| `tsc-clear`                                                                                                                       | ❌ Taken          | Windows-only Rust CLI, 19 dl/mo.                                                                                                              |
-| `tsc-cleaner`                                                                                                                     | ❌ Taken          | Generic rimraf wrapper, v0.0.3, 4 dl/mo.                                                                                                      |
-| `ts-prune`, `ts-purify`, `ts-clean-built`, `typemon`, `broom`, `dustoff`                                                          | ❌ Taken          | —                                                                                                                                             |
-| `tsclean`, `tsprune`                                                                                                              | ⛔ Blocked by npm | The registry rejects names that differ from an existing package only by punctuation or case (`tsclean` → `ts-clean`, `tsprune` → `ts-prune`). |
-
-**Note on npm's moniker rule:** npm refuses unscoped names that differ from an existing package only by punctuation (`-`, `.`, `_`) or case.
-`tsc-clean` and `tsc_clean` differ only by punctuation, so a registry 404 for `tsc-clean` does not mean it can be published.
-The 404 checks above are a snapshot, not a guarantee of package being published or future availability.

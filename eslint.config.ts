@@ -25,14 +25,17 @@ assert(
 	"package.json: devEngines.runtime.version must not be empty",
 );
 
+// Node.js used for development, as opposed to `engines.node` for users
+const DEV_NODE_VERSION = `>=${nodeVersion}`;
+
 const ALL_CODE_GLOB = ["**/*.{js,ts}"];
 const BIN_FILES_GLOB = "bin/*.js";
 const CONFIG_FILES_GLOB = "*.config.{js,ts}";
-// Node.js used for development, as opposed to `engines.node` for users
-const DEV_NODE_VERSION = `>=${nodeVersion}`;
+const SCRIPT_FILES_GLOB = "scripts/*.{js,ts}";
 const SHELL_FILES_GLOB = ["**/*.sh", "scripts/*"];
 const TEST_FILES_GLOB = "**/__tests__/**.{js,ts}";
 const TSCONFIG_GLOB = "**/tsconfig*.json";
+
 const SWITCH_RESTRICTIONS = [
 	{
 		message: "Every switch statement must have a default case.",
@@ -44,6 +47,7 @@ const SWITCH_RESTRICTIONS = [
 			"SwitchCase[test=null]:not([consequent.0.expression.callee.name='assertUnreachable']):not([consequent.0.argument.callee.name='assertUnreachable'])",
 	},
 ];
+
 const COMPILER_WORK_RESTRICTION = {
 	message:
 		"Do not emit or type-check; see .github/DEVELOPMENT.md#design-standards.",
@@ -92,7 +96,7 @@ export default defineConfig(
 		languageOptions: {
 			parserOptions: {
 				projectService: {
-					allowDefaultProject: [BIN_FILES_GLOB],
+					allowDefaultProject: [BIN_FILES_GLOB, SCRIPT_FILES_GLOB],
 				},
 			},
 		},
@@ -127,7 +131,11 @@ export default defineConfig(
 			"import-x/no-extraneous-dependencies": [
 				"error",
 				{
-					devDependencies: [TEST_FILES_GLOB, CONFIG_FILES_GLOB],
+					devDependencies: [
+						TEST_FILES_GLOB,
+						CONFIG_FILES_GLOB,
+						SCRIPT_FILES_GLOB,
+					],
 					includeTypes: true,
 				},
 			],
@@ -196,9 +204,15 @@ export default defineConfig(
 		},
 	},
 	{
-		files: [TEST_FILES_GLOB, CONFIG_FILES_GLOB],
+		files: [TEST_FILES_GLOB, CONFIG_FILES_GLOB, SCRIPT_FILES_GLOB],
 		name: "Dev-only code",
 		settings: { n: { version: DEV_NODE_VERSION } },
+	},
+	{
+		extends: [tsEslintConfigs.disableTypeChecked],
+		files: [SCRIPT_FILES_GLOB],
+		name: "Environment collection script",
+		rules: { "n/no-process-env": "off", "no-console": "off" },
 	},
 	{
 		extends: [jsoncConfigs["flat/recommended-with-json"]],
@@ -210,6 +224,11 @@ export default defineConfig(
 		extends: [jsoncConfigs["flat/recommended-with-jsonc"]],
 		files: ["**/*.jsonc", TSCONFIG_GLOB],
 		name: "JSONC files",
+	},
+	{
+		extends: [jsoncConfigs["flat/recommended-with-json5"]],
+		files: ["**/*.json5"],
+		name: "JSON5 files",
 	},
 	{
 		extends: [markdown.configs.recommended],
@@ -272,6 +291,7 @@ export default defineConfig(
 	},
 	{
 		files: SHELL_FILES_GLOB,
+		ignores: [SCRIPT_FILES_GLOB],
 		name: "Shell script files",
 		plugins: { shell: { languages: shell.languages, rules: shell.rules } },
 		// Replace with something like .strict or .all when this package matures and introduces ruleset groups

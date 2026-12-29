@@ -51,7 +51,7 @@ const selectedNodeVersion =
 const selectedNodeVersionNumber = parseVersion(selectedNodeVersion);
 const isWatchUnsupported = selectedNodeVersionNumber < WATCH_MIN_NODE_VERSION;
 
-describe("watch", () => {
+describe("watch", { tags: ["extended"] }, () => {
 	it.runIf(isWatchUnsupported)(
 		"refuses watch mode on Node.js below 20.19",
 		async ({ expect }) => {

@@ -7,7 +7,7 @@ import { CLEAN_MODES, cliOutcome, runTscAfter, withCleanModes } from "./cli.ts";
 import { pathExists, readTree, toPlatformSep, writeJson } from "./fs.ts";
 import { createProject, e2eDir, ISOLATED_COMPILER_OPTIONS } from "./project.ts";
 
-describe("outDir safety", () => {
+describe("outDir safety", { tags: ["extended"] }, () => {
 	if (Number.parseInt(ts.version, 10) >= 7) {
 		// These cases cover the TypeScript 7 adapter, which is not used by older compilers.
 		it.for(CLEAN_MODES)(

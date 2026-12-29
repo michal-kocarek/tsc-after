@@ -67,6 +67,13 @@ export default defineConfig({
 		setupFiles: ["console-fail-test/setup"],
 		slowTestThreshold: 10_000,
 		strictTags: true,
+		tags: [
+			{
+				description:
+					"Full conformance tests omitted from pull request validation.",
+				name: "extended",
+			},
+		],
 		testTimeout: 20_000,
 		unstubEnvs: true,
 		unstubGlobals: true,

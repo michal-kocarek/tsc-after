@@ -428,7 +428,7 @@ const STALE_FILES = [
 	"dist/extra/deep/.tsc-after-stale-deep.js",
 ];
 
-describe("emitted output layouts", () => {
+describe("emitted output layouts", { tags: ["extended"] }, () => {
 	it.for(withCleanModes([{ name: "empty separate cleanup roots" }]))(
 		"reports both $name ($mode)",
 		async ({ args }, { expect, task }) => {
