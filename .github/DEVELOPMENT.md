@@ -300,7 +300,7 @@ The workflow validates it and passes it to release-it as an explicit override.
 The job name includes the supplied version.
 An override controls the version number, not the changelog contents: review the commits and breaking changes regardless, and ensure the requested version is appropriate relative to the published package and Git tags.
 Select **Dry run** to preview the version release-it selects and the actions it would perform without publishing; the job name marks the preview.
-This uses the same branch and environment protections as a release.
+Dry runs still require the `main` branch, the `npm-release` environment, and a successful `CI Gate`, but skip deploy-key setup and Git push checks; they do not verify push authorization or branch-protection behavior.
 To publish after reviewing the preview, run the workflow again with **Dry run** unchecked.
 For a local, non-publishing preview, run `pnpm release 0.3.0 --ci --dry-run` with the version you intend to use; omit `0.3.0` to preview automatic selection.
 The workflow updates `package.json` and `CHANGELOG.md`, commits and tags `vX.Y.Z`, creates a GitHub Release, and stages the package on npm.

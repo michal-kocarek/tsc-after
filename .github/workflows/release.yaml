@@ -99,7 +99,8 @@ jobs:
 
           release_args=(--ci)
           if [[ "$DRY_RUN" == "true" ]]; then
-            release_args+=(--dry-run)
+            echo "::notice::Dry run skips deploy-key setup and Git push checks; push authorization is not verified."
+            release_args+=(--dry-run --no-git.push)
           fi
 
           if [[ -z "$RELEASE_VERSION" ]]; then
