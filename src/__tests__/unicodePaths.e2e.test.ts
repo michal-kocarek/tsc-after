@@ -12,6 +12,39 @@ const NFD_FILE_STEM = "cafe\u0301";
 
 describe("unicode path normalization", () => {
 	it.for(CLEAN_MODES)(
+		"refuses copy destinations that are distinct hard links to the same file ($mode)",
+		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
+		async ({ args }, { expect, task }) => {
+			const projectDir = await createProject(task);
+			await writeOutputConfig(projectDir);
+			await mkdir(join(projectDir, "copy"));
+			await mkdir(join(projectDir, "dist"));
+			await writeFile(join(projectDir, "copy/one.txt"), "one\n");
+			await writeFile(join(projectDir, "copy/two.txt"), "two\n");
+			const first = join(projectDir, "dist", `${NFC_FILE_STEM}.txt`);
+			const second = join(projectDir, "dist", `${NFD_FILE_STEM}.txt`);
+			await writeFile(first, "original\n");
+			await createIfDistinct(second, () => link(first, second));
+			const before = await readTree(projectDir);
+
+			const result = await runTscAfter(
+				[
+					...args,
+					"--copy",
+					`copy/one.txt:${NFC_FILE_STEM}.txt`,
+					"--copy",
+					`copy/two.txt:${NFD_FILE_STEM}.txt`,
+				],
+				{ allowFailure: true, cwd: projectDir },
+			);
+
+			expect(result.exitCode).not.toBe(0);
+			expect(result.stderr).toContain("another copy destination");
+			expect(await readTree(projectDir)).toStrictEqual(before);
+		},
+	);
+
+	it.for(CLEAN_MODES)(
 		"refuses a copy source inside a Unicode-aliased cleanup root ($mode)",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 		async ({ args }, { expect, task }) => {

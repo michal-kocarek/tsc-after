@@ -41,18 +41,18 @@ export function createExistingPathMatcher(
 	useCaseSensitiveFileNames: boolean,
 ): (filePath: string) => boolean {
 	return createPathMatcher(paths, {
-		matchMissing: false,
+		conservative: false,
 		useCaseSensitiveFileNames,
 	}).has;
 }
 
-/** Also matches missing Unicode variants whose filesystem identity is unknown. */
+/** Also matches Unicode variants that may share contents or are both missing. */
 export function createPotentialPathMatcher(
 	paths: readonly string[],
 	useCaseSensitiveFileNames: boolean,
 ): PathMatcher {
 	return createPathMatcher(paths, {
-		matchMissing: true,
+		conservative: true,
 		useCaseSensitiveFileNames,
 	});
 }
@@ -60,9 +60,9 @@ export function createPotentialPathMatcher(
 function createPathMatcher(
 	paths: readonly string[],
 	{
-		matchMissing,
+		conservative,
 		useCaseSensitiveFileNames,
-	}: { matchMissing: boolean; useCaseSensitiveFileNames: boolean },
+	}: { conservative: boolean; useCaseSensitiveFileNames: boolean },
 ): PathMatcher {
 	const exactPaths = new Set<string>();
 	const unicodeVariants = new Map<string, string[]>();
@@ -96,7 +96,7 @@ function createPathMatcher(
 		const stat = lstatIfExists(filePath);
 		if (stat === undefined) {
 			return (
-				matchMissing &&
+				conservative &&
 				variants.some((variant) => lstatIfExists(variant) === undefined)
 			);
 		}
@@ -104,6 +104,9 @@ function createPathMatcher(
 			const variantStat = lstatIfExists(variant);
 			if (variantStat?.dev !== stat.dev || variantStat.ino !== stat.ino) {
 				return false;
+			}
+			if (conservative) {
+				return true;
 			}
 			const parentStat = fs.statSync(path.dirname(filePath));
 			const variantParentStat = fs.statSync(path.dirname(variant));
