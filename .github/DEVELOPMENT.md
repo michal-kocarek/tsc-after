@@ -35,9 +35,11 @@ Runtime compiler work is limited to parsing configuration and building a program
   Watch mode prepends a local-time timestamp to status and cycle-summary lines; errors remain on stderr and verbose per-entry lines are not timestamped.
   Check new output text against existing wording before adding it, since example strings in plans or issues are illustrations rather than specifications.
 
+Cleanup refuses a cleanup root that is not inside the current working directory, is reached through a symbolic link, or contains source files.
+It also refuses a root whose path relative to the current working directory has a dot-prefixed or `node_modules` component, or that directly contains `.git`.
 Cleanup removes only regular files and the directories it leaves empty; it skips symbolic links and entries on other devices inside a cleanup root.
 Directory copy planning refuses the symbolic links, entries on other devices, and unknown entries that cleanup skips.
-`README.md` leaves the cleanup-specific rare cases out.
+`README.md` states these rules by their intent, that cleanup roots hold only generated files, and leaves the exact bounds and the rare cases out.
 
 A copy is up to date when its size matches and its modified time differs from the source's by less than 1 ms.
 `applyCopy` preserves source access and modified times with `utimesSync` in seconds; old destinations are recopied once after upgrading, while coarse-time file systems can cause repeated copies.

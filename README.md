@@ -90,18 +90,22 @@ Turn on [`incremental`](https://www.typescriptlang.org/tsconfig/#incremental) in
 }
 ```
 
-`tsc-after` keeps the build info file that makes this work.
+`tsc-after` preserves the [`.tsbuildinfo`](https://www.typescriptlang.org/tsconfig/#tsBuildInfoFile) file that makes this work.
 
 ### Safety
 
 `tsc-after` deletes files, so when something looks wrong, it stops before changing anything.
-It refuses to run when:
+
+It expects `outDir` and `declarationDir` to hold only generated files.
+It refuses to clean either one when it holds your source files or `.git`, lies outside the current working directory or inside `node_modules` or a dot-prefixed directory, or is reached through a symbolic link.
+Inside them, it removes only regular files and directories left empty, and leaves symbolic links alone.
+
+It also refuses to run when:
 
 - `outDir` is not set, or `noEmit` is enabled.
-- `outDir` or `declarationDir` contains your source files, is reached through a symbolic link, or is not inside the current working directory.
 - The tsconfig is missing or outside the current working directory.
-  Unlike `tsc`, it doesn't search parent directories.
-- `--copy` would read from outside the current working directory, write outside `outDir`, or go through a symbolic link.
+  (Unlike `tsc`, which searches for tsconfig in parent directories.)
+- `--copy` would read from outside the current working directory, would write outside `outDir`, or go through a symbolic link.
 
 ## Options
 

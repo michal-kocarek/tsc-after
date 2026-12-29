@@ -252,6 +252,23 @@ export function resolveCleanupRoots(
 			);
 		}
 
+		const components = path
+			.relative(
+				normalizePathForComparison(cwd, useCaseSensitiveFileNames),
+				normalizePathForComparison(root.path, useCaseSensitiveFileNames),
+			)
+			.split(path.sep);
+		if (
+			components.some(
+				(component) =>
+					component.startsWith(".") || component === "node_modules",
+			)
+		) {
+			throw new UserError(
+				`Refusing to clean ${root.name} '${root.relativePath}': its path contains a dot-prefixed or 'node_modules' directory.`,
+			);
+		}
+
 		const unsafeComponent = findUnsafeDirectoryComponent(cwd, root.path);
 		if (unsafeComponent?.reason === "symbolicLink") {
 			throw new UserError(
@@ -261,6 +278,12 @@ export function resolveCleanupRoots(
 		if (unsafeComponent !== undefined) {
 			throw new UserError(
 				notADirectoryError(root, displayPath(cwd, unsafeComponent.path)),
+			);
+		}
+
+		if (lstatIfExists(path.join(root.path, ".git")) !== undefined) {
+			throw new UserError(
+				`Refusing to clean ${root.name} '${root.relativePath}': it contains '.git'.`,
 			);
 		}
 
