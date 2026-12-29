@@ -225,6 +225,35 @@ describe(getOutputFileNames, () => {
 		},
 	);
 
+	describe("uses checkJs as the default for allowJs", () => {
+		it("predicts JavaScript output for checked JavaScript files", ({
+			expect,
+		}) => {
+			const options = {
+				checkJs: true,
+				configFilePath,
+				outDir: "dist",
+			};
+
+			expect(
+				getOutputFileNames(options, path.join(projectDir, "src/helper.js")),
+			).toStrictEqual([path.join(outputDir, "src/helper.js")]);
+		});
+
+		it("honors allowJs false when checkJs is true", ({ expect }) => {
+			const options = {
+				allowJs: false,
+				checkJs: true,
+				configFilePath,
+				outDir: "dist",
+			};
+
+			expect(
+				getOutputFileNames(options, path.join(projectDir, "src/helper.js")),
+			).toStrictEqual([]);
+		});
+	});
+
 	describe.runIf(
 		typescriptVersion >= TYPESCRIPT_6_0 && typescriptVersion < TYPESCRIPT_7_0,
 	)("matches ts.getOutputFileNames", () => {

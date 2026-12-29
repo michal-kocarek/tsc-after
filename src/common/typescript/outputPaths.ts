@@ -1,14 +1,8 @@
 import path from "node:path";
 
-// Inspired by the TypeScript native compiler's output-path rules; cross-check
-// its GetOutputPathsFor, GetBuildInfoFileName and GetCommonSourceDirectory
-// implementations here:
-// https://github.com/microsoft/TypeScript/blob/01f1a759d92b19ea7024776da02358995d56a7ff/tsc/internal/outputpaths/outputpaths.go
-// https://github.com/microsoft/TypeScript/blob/01f1a759d92b19ea7024776da02358995d56a7ff/tsc/internal/outputpaths/commonsourcedirectory.go
-// The supported TS 7 layouts must match tsc --listEmittedFiles, as checked by
-// src/__tests__/emittedLayouts.e2e.test.ts. This is not a general emit API.
 export interface OutputOptions {
 	allowJs?: boolean | undefined;
+	checkJs?: boolean | undefined;
 	composite?: boolean | undefined;
 	configFilePath: string;
 	declaration?: boolean | undefined;
@@ -39,6 +33,14 @@ const knownFileExtensions = [
 	".json",
 ];
 
+/**
+ * Predicts supported TypeScript 7 output layouts, not general emit behavior.
+ * Cross-check with `tsc --listEmittedFiles` in `emittedLayouts.e2e.test.ts` and
+ * the native compiler's output path and common source directory rules:
+ * https://github.com/microsoft/TypeScript/blob/01f1a759d92b19ea7024776da02358995d56a7ff/tsc/internal/outputpaths/outputpaths.go
+ * https://github.com/microsoft/TypeScript/blob/01f1a759d92b19ea7024776da02358995d56a7ff/tsc/internal/outputpaths/commonsourcedirectory.go
+ * The native rules also inform build-info prediction.
+ */
 export function getOutputFileNames(
 	options: OutputOptions,
 	fileName: string,
@@ -55,7 +57,7 @@ export function getOutputFileNames(
 		sourceExtension === ".jsx" ||
 		sourceExtension === ".mjs" ||
 		sourceExtension === ".cjs";
-	if (isJavaScriptFile && options.allowJs !== true) {
+	if (isJavaScriptFile && (options.allowJs ?? options.checkJs) !== true) {
 		return [];
 	}
 

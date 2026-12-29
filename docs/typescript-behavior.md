@@ -30,6 +30,7 @@ Behavior when `tsc --runExternalCode` produces mapped outputs that are then clea
 ## Input selection and emit eligibility
 
 Since TypeScript 4.1, enabling `checkJs` defaults `allowJs` to `true`; before 4.1, checked JavaScript projects needed both options ([4.1 release notes](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-4-1.html#checkjs-implies-allowjs)).
+When `allowJs` is explicitly `false` with `checkJs: true`, TypeScript 4.2.4, 6.0.3, and 7.1.2 report TS5052 and do not emit included JavaScript inputs ([E2E test](../src/__tests__/emittedLayouts.e2e.test.ts)).
 `allowJs` was introduced in 1.8 and `checkJs` in 2.3 ([option reference](https://www.typescriptlang.org/tsconfig/allowJs.html), [checkJs reference](https://www.typescriptlang.org/tsconfig/checkJs.html)), so their existence predates that default change.
 `checkJs` also reports diagnostics in JavaScript; with `noEmitOnError: true`, those errors can suppress output ([checkJs](https://www.typescriptlang.org/tsconfig/checkJs.html), [noEmitOnError](https://www.typescriptlang.org/tsconfig/noEmitOnError.html)).
 
@@ -46,6 +47,8 @@ JSON has separate emit constraints: with `resolveJsonModule`, TypeScript 6.0.3 r
 `listEmittedFiles` reports files written in that compilation, rather than a complete list of every output a project could produce ([compiler option reference](https://www.typescriptlang.org/docs/handbook/compiler-options.html)).
 In particular, TypeScript 5.6 changed build mode to always write `.tsbuildinfo`, even when `incremental` was not enabled, and to continue building projects with intermediate errors ([5.6 release notes](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-6.html#tsbuildinfo-is-always-written)).
 Since TypeScript 4.0, `incremental` can also write `.tsbuildinfo` alongside `noEmit` ([4.0 release notes](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-4-0.html#--incremental-with---noemit)).
+
+The [`sourceMap` and `inlineSourceMap` options are mutually exclusive](https://www.typescriptlang.org/tsconfig/inlineSourceMap.html); with both enabled, TypeScript 6.0.3 and 7.1.2 reported TS5053 and emitted JavaScript with an inline map but no separate `.js.map` in a one-shot experiment.
 
 ## `.tsbuildinfo` file observations
 
