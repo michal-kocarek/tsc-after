@@ -36,7 +36,9 @@
 	},
 	"files": [
 		"bin/",
-		"dist/"
+		"dist/",
+		"!**/__tests__/**",
+		"!dist/.tsbuildinfo.json"
 	],
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json && node src/cli.ts -p tsconfig.build.json",
