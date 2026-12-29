@@ -86,7 +86,7 @@ describe("outDir safety", { tags: ["extended"] }, () => {
 		);
 	}
 
-	it("cleans a package-based outDir when cwd is reached through a junction", async ({
+	it("cleans with a package-based config when cwd is reached through a junction", async ({
 		expect,
 		task,
 	}) => {
@@ -105,15 +105,12 @@ describe("outDir safety", { tags: ["extended"] }, () => {
 			{
 				compilerOptions: {
 					...ISOLATED_COMPILER_OPTIONS,
-					outDir: "dist",
+					outDir: "../../../dist",
 					rootDir: "../../../src",
 				},
 			},
 		);
-		const staleOutput = join(
-			projectDir,
-			"node_modules/shared-config/config/dist/stale.js",
-		);
+		const staleOutput = join(projectDir, "dist/stale.js");
 		await mkdir(dirname(staleOutput), { recursive: true });
 		await writeFile(staleOutput, "stale");
 
@@ -295,6 +292,197 @@ describe("outDir safety", { tags: ["extended"] }, () => {
 				),
 			});
 			expect(cleanup.stdout).toContain("Using tsconfig: tsconfig.json");
+			expect(await readTree(projectDir)).toStrictEqual(before);
+		},
+	);
+
+	it.for(CLEAN_MODES)(
+		"refuses an inherited protected outDir without changing files ($mode)",
+		async ({ args }, { expect, task }) => {
+			const projectDir = await createProject(task);
+			await writeJson(projectDir, "tsconfig.json", {
+				compilerOptions: { ...ISOLATED_COMPILER_OPTIONS, rootDir: "src" },
+				extends: "./config/base.json",
+			});
+			await writeJson(projectDir, "config/base.json", {
+				compilerOptions: { outDir: "../.cache/dist" },
+			});
+			await mkdir(join(projectDir, ".cache/dist"), { recursive: true });
+			await writeFile(join(projectDir, ".cache/dist/stale.js"), "keep");
+			const before = await readTree(projectDir);
+
+			const cleanup = await runTscAfter(args, {
+				allowFailure: true,
+				cwd: projectDir,
+			});
+
+			expect(cliOutcome(cleanup)).toStrictEqual({
+				exitCode: 1,
+				hasStackTrace: false,
+				stderr: expect.stringContaining(
+					toPlatformSep(
+						"Refusing to clean outDir '.cache/dist': its path contains a dot-prefixed or 'node_modules' directory.",
+					),
+				),
+			});
+			expect(await readTree(projectDir)).toStrictEqual(before);
+		},
+	);
+
+	it.for(
+		withCleanModes([
+			{
+				name: "dot-prefixed outDir",
+				outDir: ".build",
+				root: ".build",
+				rootName: "outDir",
+			},
+			{
+				name: "nested dot-prefixed outDir",
+				outDir: ".git/hooks",
+				root: ".git/hooks",
+				rootName: "outDir",
+			},
+			{
+				name: "outDir inside node_modules",
+				outDir: "node_modules/pkg",
+				root: "node_modules/pkg",
+				rootName: "outDir",
+			},
+			{
+				declarationDir: "dist/.cache/types",
+				name: "nested dot-prefixed declarationDir",
+				outDir: "dist",
+				root: "dist/.cache/types",
+				rootName: "declarationDir",
+			},
+			{
+				declarationDir: "vendor/node_modules/types",
+				name: "declarationDir inside node_modules",
+				outDir: "dist",
+				root: "vendor/node_modules/types",
+				rootName: "declarationDir",
+			},
+		]),
+	)(
+		"refuses $name without changing files ($mode)",
+		async (
+			{ args, declarationDir, outDir, root, rootName },
+			{ expect, task },
+		) => {
+			const projectDir = await createProject(task);
+			await writeJson(projectDir, "tsconfig.json", {
+				compilerOptions: {
+					...ISOLATED_COMPILER_OPTIONS,
+					declaration: true,
+					declarationDir,
+					outDir,
+					rootDir: "src",
+				},
+			});
+			await mkdir(join(projectDir, root), { recursive: true });
+			await writeFile(join(projectDir, root, "stale.js"), "keep");
+			await mkdir(join(projectDir, outDir), { recursive: true });
+			await writeFile(join(projectDir, outDir, "other.js"), "keep");
+			await writeFile(join(projectDir, "asset.txt"), "copy me");
+			const before = await readTree(projectDir);
+
+			const cleanup = await runTscAfter(
+				[...args, "--copy", "asset.txt:copied.txt"],
+				{
+					allowFailure: true,
+					cwd: projectDir,
+				},
+			);
+
+			expect(cliOutcome(cleanup)).toStrictEqual({
+				exitCode: 1,
+				hasStackTrace: false,
+				stderr: expect.stringContaining(
+					toPlatformSep(
+						`Refusing to clean ${rootName} '${root}': its path contains a dot-prefixed or 'node_modules' directory.`,
+					),
+				),
+			});
+			expect(await readTree(projectDir)).toStrictEqual(before);
+		},
+	);
+
+	it.for(
+		withCleanModes([
+			{
+				gitPath: ".git/config",
+				name: ".git directory in outDir",
+				outDir: "dist",
+				root: "dist",
+				rootName: "outDir",
+			},
+			{
+				gitPath: ".git",
+				name: ".git file in outDir",
+				outDir: "dist",
+				root: "dist",
+				rootName: "outDir",
+			},
+			{
+				declarationDir: "dist/types",
+				gitPath: ".git/config",
+				name: ".git directory in declarationDir",
+				outDir: "dist",
+				root: "dist/types",
+				rootName: "declarationDir",
+			},
+			{
+				declarationDir: "types",
+				gitPath: ".git",
+				name: ".git file in declarationDir",
+				outDir: "dist",
+				root: "types",
+				rootName: "declarationDir",
+			},
+		]),
+	)(
+		"refuses $name without changing files ($mode)",
+		async (
+			{ args, declarationDir, gitPath, outDir, root, rootName },
+			{ expect, task },
+		) => {
+			const projectDir = await createProject(task);
+			await writeJson(projectDir, "tsconfig.json", {
+				compilerOptions: {
+					...ISOLATED_COMPILER_OPTIONS,
+					declaration: true,
+					declarationDir,
+					outDir,
+					rootDir: "src",
+				},
+			});
+			await mkdir(dirname(join(projectDir, root, gitPath)), {
+				recursive: true,
+			});
+			await writeFile(join(projectDir, root, gitPath), "keep git data");
+			await mkdir(join(projectDir, outDir), { recursive: true });
+			await writeFile(join(projectDir, outDir, "stale.js"), "keep");
+			await writeFile(join(projectDir, "asset.txt"), "copy me");
+			const before = await readTree(projectDir);
+
+			const cleanup = await runTscAfter(
+				[...args, "--copy", "asset.txt:copied.txt"],
+				{
+					allowFailure: true,
+					cwd: projectDir,
+				},
+			);
+
+			expect(cliOutcome(cleanup)).toStrictEqual({
+				exitCode: 1,
+				hasStackTrace: false,
+				stderr: expect.stringContaining(
+					toPlatformSep(
+						`Refusing to clean ${rootName} '${root}': it contains '.git'.`,
+					),
+				),
+			});
 			expect(await readTree(projectDir)).toStrictEqual(before);
 		},
 	);

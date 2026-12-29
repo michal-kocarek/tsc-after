@@ -32,6 +32,68 @@ describe(resolveCleanupRoots, () => {
 		).toThrow(UserError);
 	});
 
+	it.for([
+		{
+			name: "missing dot-prefixed path",
+			outDir: ".cache/out",
+			sensitive: true,
+		},
+		{
+			name: "missing node_modules path",
+			outDir: "vendor/node_modules/out",
+			sensitive: true,
+		},
+		{
+			name: "case-insensitive node_modules path",
+			outDir: "vendor/Node_Modules/out",
+			sensitive: false,
+		},
+	])("refuses $name", ({ outDir, sensitive }, { expect, onTestFinished }) => {
+		const projectDir = createTempDir(onTestFinished);
+
+		expect(() =>
+			resolveCleanupRoots(
+				createProject(
+					projectDir,
+					{ outDir },
+					{ useCaseSensitiveFileNames: sensitive },
+				),
+				projectDir,
+			),
+		).toThrow("its path contains a dot-prefixed or 'node_modules' directory.");
+	});
+
+	it.for([
+		{
+			name: "case-sensitive differently cased path",
+			outDir: "vendor/Node_Modules/out",
+			sensitive: true,
+		},
+		{
+			name: "node_modules prefix",
+			outDir: "node_modules_backup/out",
+			sensitive: false,
+		},
+		{
+			name: "dot within a component",
+			outDir: "build.cache/out",
+			sensitive: true,
+		},
+	])("accepts $name", ({ outDir, sensitive }, { expect, onTestFinished }) => {
+		const projectDir = createTempDir(onTestFinished);
+
+		expect(() =>
+			resolveCleanupRoots(
+				createProject(
+					projectDir,
+					{ outDir },
+					{ useCaseSensitiveFileNames: sensitive },
+				),
+				projectDir,
+			),
+		).not.toThrow();
+	});
+
 	it("refuses a root that contains a source file", ({
 		expect,
 		onTestFinished,
