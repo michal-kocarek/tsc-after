@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it, vi } from "vitest";
 
-import type { Watches, WatchHandlers } from "../watch.ts";
+import type { WatchHandlers } from "../watch.ts";
 
 import { realpath } from "../../common/paths.ts";
 import { createWatches, replaceWatches } from "../watch.ts";
@@ -214,7 +214,7 @@ describe(replaceWatches, { concurrent: false }, () => {
 				[{ path: oldDir, recursive: true }],
 				handlers,
 			);
-			const replacement: Watches = await replaceWatches(
+			const replacement = await replaceWatches(
 				current,
 				[{ path: newDir, recursive: true }],
 				handlers,

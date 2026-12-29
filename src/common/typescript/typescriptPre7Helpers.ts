@@ -21,7 +21,7 @@ export function getProgramCommonSourceDirectory(program: ts.Program): string {
 		throw new UserError(COMMON_SOURCE_DIRECTORY_ERROR);
 	}
 
-	const rootDir: unknown = program.getCommonSourceDirectory();
+	const rootDir = program.getCommonSourceDirectory();
 	if (typeof rootDir !== "string") {
 		throw new UserError(COMMON_SOURCE_DIRECTORY_ERROR);
 	}

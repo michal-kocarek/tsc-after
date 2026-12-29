@@ -1,90 +1,104 @@
 import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import ts from "typescript";
 import { describe, it } from "vitest";
 
+import {
+	TYPESCRIPT_7_0,
+	typescriptVersion,
+} from "../common/typescript/version.ts";
 import { CLEAN_MODES, cliOutcome, runTscAfter, withCleanModes } from "./cli.ts";
 import { pathExists, readTree, toPlatformSep, writeJson } from "./fs.ts";
 import { createProject, e2eDir, ISOLATED_COMPILER_OPTIONS } from "./project.ts";
 
 describe("outDir safety", { tags: ["extended"] }, () => {
-	if (Number.parseInt(ts.version, 10) >= 7) {
-		// These cases cover the TypeScript 7 adapter, which is not used by older compilers.
-		it.for(CLEAN_MODES)(
-			"resolves a bare package config using TypeScript's parser ($mode)",
-			async ({ args, mode }, { expect, task }) => {
-				const projectDir = await createProject(task);
-				await writeJson(projectDir, "tsconfig.json", {
-					compilerOptions: {
-						...ISOLATED_COMPILER_OPTIONS,
-						outDir: "dist",
-						rootDir: "src",
-					},
-					extends: "shared-config",
-				});
-				await writeJson(projectDir, "node_modules/shared-config/package.json", {
-					tsconfig: "base.json",
-				});
-				await writeJson(projectDir, "node_modules/shared-config/base.json", {});
-				await mkdir(join(projectDir, "dist"));
-				await writeFile(join(projectDir, "dist/stale.js"), "stale");
+	describe.runIf(typescriptVersion >= TYPESCRIPT_7_0)(
+		"typescript 7 adapter",
+		() => {
+			// These cases cover the TypeScript 7 adapter, which is not used by older compilers.
+			it.for(CLEAN_MODES)(
+				"resolves a bare package config using TypeScript's parser ($mode)",
+				async ({ args, mode }, { expect, task }) => {
+					const projectDir = await createProject(task);
+					await writeJson(projectDir, "tsconfig.json", {
+						compilerOptions: {
+							...ISOLATED_COMPILER_OPTIONS,
+							outDir: "dist",
+							rootDir: "src",
+						},
+						extends: "shared-config",
+					});
+					await writeJson(
+						projectDir,
+						"node_modules/shared-config/package.json",
+						{
+							tsconfig: "base.json",
+						},
+					);
+					await writeJson(
+						projectDir,
+						"node_modules/shared-config/base.json",
+						{},
+					);
+					await mkdir(join(projectDir, "dist"));
+					await writeFile(join(projectDir, "dist/stale.js"), "stale");
 
-				const cleanup = await runTscAfter(args, {
-					cwd: projectDir,
-				});
+					const cleanup = await runTscAfter(args, {
+						cwd: projectDir,
+					});
 
-				expect(cleanup.exitCode).toBe(0);
-				expect(cleanup.stderr).toBe("");
-				expect(await pathExists(join(projectDir, "dist/stale.js"))).toBe(
-					mode === "dry",
-				);
-				expect(
-					await pathExists(
-						join(projectDir, "node_modules/shared-config/base.json"),
-					),
-				).toBe(true);
-			},
-		);
+					expect(cleanup.exitCode).toBe(0);
+					expect(cleanup.stderr).toBe("");
+					expect(await pathExists(join(projectDir, "dist/stale.js"))).toBe(
+						mode === "dry",
+					);
+					expect(
+						await pathExists(
+							join(projectDir, "node_modules/shared-config/base.json"),
+						),
+					).toBe(true);
+				},
+			);
 
-		it.for(CLEAN_MODES)(
-			"cleans a transitively extended config inside outDir ($mode)",
-			async ({ args, mode }, { expect, task }) => {
-				const projectDir = await createProject(task);
-				await writeJson(projectDir, "tsconfig.json", {
-					compilerOptions: {
-						...ISOLATED_COMPILER_OPTIONS,
-						outDir: "dist",
-						rootDir: "src",
-					},
-					extends: ["./first.json"],
-				});
-				await writeJson(projectDir, "first.json", {
-					extends: "./dist/base.json",
-				});
-				await writeJson(projectDir, "dist/base.json", {});
-				await writeFile(join(projectDir, "dist/stale.js"), "keep");
+			it.for(CLEAN_MODES)(
+				"cleans a transitively extended config inside outDir ($mode)",
+				async ({ args, mode }, { expect, task }) => {
+					const projectDir = await createProject(task);
+					await writeJson(projectDir, "tsconfig.json", {
+						compilerOptions: {
+							...ISOLATED_COMPILER_OPTIONS,
+							outDir: "dist",
+							rootDir: "src",
+						},
+						extends: ["./first.json"],
+					});
+					await writeJson(projectDir, "first.json", {
+						extends: "./dist/base.json",
+					});
+					await writeJson(projectDir, "dist/base.json", {});
+					await writeFile(join(projectDir, "dist/stale.js"), "keep");
 
-				const cleanup = await runTscAfter(args, {
-					cwd: projectDir,
-				});
+					const cleanup = await runTscAfter(args, {
+						cwd: projectDir,
+					});
 
-				expect(cleanup.exitCode).toBe(0);
-				expect(cleanup.stderr).toBe("");
-				expect(await pathExists(join(projectDir, "dist/base.json"))).toBe(
-					mode === "dry",
-				);
-				expect(await pathExists(join(projectDir, "dist/stale.js"))).toBe(
-					mode === "dry",
-				);
+					expect(cleanup.exitCode).toBe(0);
+					expect(cleanup.stderr).toBe("");
+					expect(await pathExists(join(projectDir, "dist/base.json"))).toBe(
+						mode === "dry",
+					);
+					expect(await pathExists(join(projectDir, "dist/stale.js"))).toBe(
+						mode === "dry",
+					);
 
-				expect(
-					cleanup.stdout.includes(
-						toPlatformSep("Would remove file: dist/base.json"),
-					),
-				).toBe(mode === "dry");
-			},
-		);
-	}
+					expect(
+						cleanup.stdout.includes(
+							toPlatformSep("Would remove file: dist/base.json"),
+						),
+					).toBe(mode === "dry");
+				},
+			);
+		},
+	);
 
 	it("cleans with a package-based config when cwd is reached through a junction", async ({
 		expect,
