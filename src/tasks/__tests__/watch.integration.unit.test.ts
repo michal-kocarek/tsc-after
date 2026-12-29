@@ -36,7 +36,6 @@ describe(watch, { concurrent: false }, () => {
 				watchers.push(watcher);
 				return watcher;
 			});
-			const originalCwd = process.cwd();
 			const originalExitCode = process.exitCode;
 			const log = vi.spyOn(console, "log").mockReturnValue();
 			vi.spyOn(console, "error").mockReturnValue();
@@ -44,9 +43,10 @@ describe(watch, { concurrent: false }, () => {
 			let completion: Promise<unknown> | undefined;
 			try {
 				const projectDir = await createProject(task);
-				process.chdir(projectDir);
 				const closeError = new Error("watcher close failed");
-				completion = watch(parseArgs(["--watch"])).then(
+				completion = watch(
+					parseArgs(["--watch", "--project", projectDir]),
+				).then(
 					() => undefined,
 					(error: unknown) => error,
 				);
@@ -74,7 +74,6 @@ describe(watch, { concurrent: false }, () => {
 					process.emit("SIGINT");
 					await completion;
 				}
-				process.chdir(originalCwd);
 				process.exitCode = originalExitCode;
 			}
 		},
@@ -92,7 +91,6 @@ describe(watch, { concurrent: false }, () => {
 				watchers.push(watcher);
 				return watcher;
 			});
-			const originalCwd = process.cwd();
 			const originalExitCode = process.exitCode;
 			const log = vi.spyOn(console, "log").mockReturnValue();
 			vi.spyOn(console, "error").mockReturnValue();
@@ -103,8 +101,9 @@ describe(watch, { concurrent: false }, () => {
 			let completion: Promise<unknown> | undefined;
 			try {
 				const projectDir = await createProject(task);
-				process.chdir(projectDir);
-				completion = watch(parseArgs(["--watch"])).then(
+				completion = watch(
+					parseArgs(["--watch", "--project", projectDir]),
+				).then(
 					() => undefined,
 					(error: unknown) => error,
 				);
@@ -131,7 +130,6 @@ describe(watch, { concurrent: false }, () => {
 					process.emit("SIGINT");
 					await completion;
 				}
-				process.chdir(originalCwd);
 				process.exitCode = originalExitCode;
 			}
 		},
@@ -150,7 +148,6 @@ describe(watch, { concurrent: false }, () => {
 				return watcher;
 			});
 
-			const originalCwd = process.cwd();
 			const originalExitCode = process.exitCode;
 			const log = vi.spyOn(console, "log").mockReturnValue();
 			const errorLog = vi.spyOn(console, "error").mockReturnValue();
@@ -164,7 +161,6 @@ describe(watch, { concurrent: false }, () => {
 
 			try {
 				const projectDir = await createProject(task);
-				process.chdir(projectDir);
 				await writeJson(projectDir, "tsconfig.json", {
 					compilerOptions: {
 						...ISOLATED_COMPILER_OPTIONS,
@@ -176,7 +172,14 @@ describe(watch, { concurrent: false }, () => {
 				await writeFile(join(projectDir, "public/initial.txt"), "initial");
 
 				session = watch(
-					parseArgs(["--watch", "--verbose", "--copy", "public:assets"]),
+					parseArgs([
+						"--watch",
+						"--project",
+						projectDir,
+						"--verbose",
+						"--copy",
+						`${join(projectDir, "public")}:assets`,
+					]),
 				);
 				completion = session.then(
 					() => ({ result: "resolved" as const }),
@@ -195,6 +198,10 @@ describe(watch, { concurrent: false }, () => {
 					},
 					{ timeout: WAIT_FOR_WATCH_MS },
 				);
+
+				await expect(
+					readFile(join(projectDir, "dist/assets/initial.txt"), "utf8"),
+				).resolves.toBe("initial");
 
 				const initialCount = watchers.length;
 				const firstWatcher = watchers[0];
@@ -250,7 +257,6 @@ describe(watch, { concurrent: false }, () => {
 					process.emit("SIGINT");
 					await completion;
 				}
-				process.chdir(originalCwd);
 				process.exitCode = originalExitCode;
 			}
 		},
