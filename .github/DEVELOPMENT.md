@@ -262,6 +262,8 @@ For E2E test authoring conventions, see [`src/__tests__/AGENTS.md`](../src/__tes
 The E2E project uses one worker and allows two concurrent tests in CI or three locally, as configured in `vitest.config.ts`.
 E2E tests run `tsc` and `tsc-after` subprocesses, so excessive parallelism can starve CPU on resource-constrained GitHub Actions runners and cause timeouts.
 Keeping one worker prevents concurrent test limits from multiplying across files.
+The E2E project has a later `sequence.groupOrder` than unit tests, keeping projects with different worker limits in separate groups.
+Keep isolation enabled: compiler tests mock TypeScript in separate files, and disabling isolation can leave module mocks shared across files.
 For different local limits, adjust the E2E project's `maxConcurrency` in `vitest.config.ts`; higher values may cause timeouts.
 Vitest's `--maxConcurrency` flag does not override this project-level setting.
 
