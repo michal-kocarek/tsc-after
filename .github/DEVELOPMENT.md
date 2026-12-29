@@ -271,6 +271,11 @@ Set `"types": []` in fixture tsconfigs and spread `ISOLATED_COMPILER_OPTIONS` fr
 E2E projects live inside the repository, so without this isolation `tsc` automatically includes the repository's `@types` packages, which older supported TypeScript versions cannot parse.
 Compare `readTree(projectDir)` before and after to check that files and symbolic links are unchanged, and use `cliOutcome` to check failure results.
 
+In deletion experiments with TypeScript 6.0.3 and 7.1.2, `tsc` refreshed the `.tsbuildinfo` file before `tsc-after` removed the stale output in one-shot and watch workflows.
+In the one-shot workflow, the next compile emitted nothing, and `tsc-after` left the refreshed `.tsbuildinfo` file unchanged.
+These are observations, not guarantees for every compiler version or failed build; if a remaining source imports the deleted file, `tsc` fails and `&&` skips cleanup.
+Do not edit the `.tsbuildinfo` file; it is compiler-owned.
+
 ## Type Checking
 
 You should be able to see suggestions from [TypeScript](https://typescriptlang.org) in your editor for all open files.
