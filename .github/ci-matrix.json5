@@ -4,6 +4,7 @@
 	// - os: linux, windows, or macos; omitted means linux.
 	// - node: exact CLI runtime version; omitted uses the package development runtime.
 	// - typescript: exact compiler version; omitted uses the locked compiler.
+	// - saveCache: true marks this entry as the pnpm store cache writer for its OS.
 	// - pr: true includes this entry in pull request validation; false or omitted means full runs only.
 	// - prFull: true runs extended tests for this pull request entry; omitted means the default PR subset.
 	// The pr field is removed before passing entries to the GitHub Actions matrix; prFull is retained.
@@ -11,9 +12,9 @@
 		// Locked TypeScript and the default Node.js runtime on Linux.
 		{ os: "linux", pr: true },
 		// Locked TypeScript and the default Node.js runtime on Windows.
-		{ os: "windows", pr: true },
+		{ os: "windows", pr: true, saveCache: true },
 		// Exercise the real watch implementation at its minimum supported Node.js version on macOS.
-		{ os: "macos", node: "20.19.0" },
+		{ os: "macos", node: "20.19.0", saveCache: true },
 		// Check the package's oldest supported Node.js version; keep in sync with engines.node.
 		{ os: "linux", node: "16.19.0" },
 		// Check the oldest supported Node.js 18 release.

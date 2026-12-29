@@ -31,6 +31,8 @@ jobs:
           persist-credentials: false
       - id: prepare
         uses: $/.github/actions/prepare
+        with:
+          save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       # Run every check even if an earlier one fails, so all problems are reported at once.
       - name: Dedupe Check
         if: &prepared ${{ !cancelled() && steps.prepare.conclusion == 'success' }}
@@ -131,6 +133,8 @@ jobs:
         name: Save compatibility Node executable
         run: echo "TSC_AFTER_NODE_EXECUTABLE=$(command -v node)" >> "$GITHUB_ENV"
       - uses: $/.github/actions/prepare
+        with:
+          save-cache: ${{ matrix.saveCache == true && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       # Keep the locked build for the version check; the helper builds its snapshot separately.
       - run: pnpm build
       - name: Print tsc-after version
