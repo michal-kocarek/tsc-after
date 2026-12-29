@@ -220,8 +220,8 @@ gh api --allow-escape-sequences "repos/michal-kocarek/tsc-after/actions/jobs/$JO
 ```
 
 Each test matrix entry uploads a one-day artifact with Vitest JSON and JUnit reports for every test run, when available.
-On failure, the artifact also contains `environment.json`.
-The environment report records the runner image, Node.js and TypeScript versions, CPUs, memory, load averages, disk space, temporary directory paths, and file name case sensitivity.
+After every non-cancelled test run, the artifact also contains `environment.json` with the runner image, Node.js and TypeScript versions, CPUs, memory, load averages, disk space, temporary directory paths, and file name case sensitivity.
+On Windows, Node.js reports load averages as zero because Windows does not provide them.
 Each entry also uploads its LCOV coverage when available, and `check` uploads the built `dist/`; the `Codecov` job collects these artifacts for coverage, test analytics, and bundle analysis.
 Download the artifacts uploaded so far with:
 
