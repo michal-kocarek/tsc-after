@@ -1,7 +1,7 @@
 {
 	"$schema": "https://raw.githubusercontent.com/streetsidesoftware/cspell/main/packages/cspell-types/cspell.schema.json",
 	"cache": {
-		"cacheLocation": ".tmp/.cspellcache",
+		"cacheLocation": "tmp/.cspellcache",
 		"cacheStrategy": "metadata",
 		"useCache": true
 	},
@@ -13,7 +13,7 @@
 		".husky/_",
 		".idea",
 		".junie",
-		".tmp",
+		"tmp",
 		"CHANGELOG.md",
 		"coverage",
 		"dist",

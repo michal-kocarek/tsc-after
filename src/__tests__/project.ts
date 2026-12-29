@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
-export const e2eDir = resolve(repositoryRoot, ".tmp/e2e");
+export const e2eDir = resolve(repositoryRoot, "tmp/e2e");
 export const SOURCE_FILE = "src/lib.ts";
 
 // E2e projects live inside the repo, so tsc otherwise auto-includes its @types,

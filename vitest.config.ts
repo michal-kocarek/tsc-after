@@ -53,6 +53,7 @@ export default defineConfig({
 					maxConcurrency: (process.env["CI"] ?? "") === "" ? 3 : 2,
 					maxWorkers: 1,
 					name: { color: "cyan", label: "e2e" },
+					sequence: { groupOrder: 1 },
 				},
 			},
 		],

@@ -16,8 +16,8 @@ This causes serious developer friction:
 
 This document synthesizes ecosystem research, community demand on GitHub, the TypeScript team's stance in cited discussions, and the original product opportunity for a TypeScript post-build companion (`tsc-after` — see [`product.md`](./product.md) for the product brief).
 
-As of 2026-12-29, the current project supports one-shot cleanup and `--copy` for files and directory contents.
-The watch companion has merged in [PR #56](https://github.com/michal-kocarek/tsc-after/pull/56) and is ready to release, but is not included in the latest release, v1.0.2.
+As of 2026-12-29, [v2.0.0](https://github.com/michal-kocarek/tsc-after/releases/tag/v2.0.0) supports one-shot cleanup, `--copy` for files and directory contents, and a watch companion.
+Run the watch companion alongside `tsc --watch`; it does not wait for a successful compiler build and may leave some stale files until another change or a one-shot run.
 The ecosystem counts below are historical measurements, not current adoption figures.
 
 ---
@@ -71,7 +71,7 @@ _(Note: Tools like `knip` or `ts-prune` identify unused **source** code, not orp
 ## Common Workarounds & Why They Fall Short
 
 1. **`rimraf dist && tsc` / `del-cli dist && tsc`**
-   - _Drawback:_ Removes all outputs, including `.tsbuildinfo` when stored there, and can force full recompilation.
+   - _Drawback:_ Removes all outputs, including the `.tsbuildinfo` file when stored there, and can force full recompilation.
 2. **`tsc --build --clean`**
    - _Drawback:_ Deletes _all_ outputs across project references, not just orphaned files.
      Not hookable into standard `tsc --watch` workflows.
@@ -121,13 +121,14 @@ The original product vision has changed as implementation progressed; use this s
 - One-shot cleanup uses the selected TypeScript project's emitted-file information to decide which entries to keep.
 - `--dry` previews removals and copies, and safety checks constrain cleanup and copy paths.
 - `--copy` supports individual files and directory contents.
+- `--watch` runs alongside `tsc --watch` to clean up during development; see [watch mode](./watch.md) for its behavior and limitations.
 
-### Not supported or not yet released
+### Limitations and unsupported features
 
 - `outFile` is unsupported, and project references are not followed automatically.
 - `--copy` does not support glob patterns.
 - TypeScript 7 watch mode does not monitor extended-config changes on its own ([issue #48](https://github.com/michal-kocarek/tsc-after/issues/48)).
-- The watch companion is merged in [PR #56](https://github.com/michal-kocarek/tsc-after/pull/56) and ready for release, but is not yet in a published release.
+- Watch cleanup is not gated on compiler success, and some stale files may remain until a later change or a one-shot run.
 - A programmatic Node.js API is not part of the current CLI.
 
 ---

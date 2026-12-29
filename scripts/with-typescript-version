@@ -5,7 +5,7 @@ usage() {
 	cat << 'EOF'
 Usage: with-typescript-version <version> -- <command> [args...]
 
-Copies Git-tracked and non-ignored untracked files into a fresh .tmp workspace,
+Copies Git-tracked and non-ignored untracked files into a fresh tmp workspace,
 then installs dependencies, builds, installs the requested TypeScript version,
 and runs the command there. Each invocation gets a fresh workspace. This is not
 a security sandbox: absolute paths and symbolic links can still reach the
@@ -33,7 +33,7 @@ case "$working_dir" in
 		exit 1
 		;;
 esac
-tmp_dir="$project_dir/.tmp/sandbox"
+tmp_dir="$project_dir/tmp/sandbox"
 snapshot_dir=
 
 if ! command -v pnpm > /dev/null 2>&1; then

@@ -106,7 +106,7 @@ jobs:
     runs-on: ${{ matrix.os == 'windows' && 'windows-latest' || matrix.os == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
     needs: test-matrix
     env:
-      TEST_RESULTS_DIR: ${{ github.workspace }}/.tmp/ci
+      TEST_RESULTS_DIR: ${{ github.workspace }}/tmp/ci
       TSC_AFTER_EXPECTED_NODE_VERSION: ${{ matrix.node || '' }}
       TSC_AFTER_EXPECTED_TYPESCRIPT_VERSION: ${{ matrix.typescript || '' }}
       PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
@@ -219,13 +219,13 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: coverage-*
-          path: .tmp/codecov/coverage
+          path: tmp/codecov/coverage
       - name: Download test results
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: test-results-*
-          path: .tmp/codecov/test-results
+          path: tmp/codecov/test-results
       - id: download-dist
         name: Download build
         continue-on-error: true
@@ -238,13 +238,13 @@ jobs:
         continue-on-error: true
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
-          directory: .tmp/codecov/coverage
+          directory: tmp/codecov/coverage
           token: ${{ secrets.CODECOV_TOKEN }}
       - name: Upload test results to Codecov
         continue-on-error: true
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
-          directory: .tmp/codecov/test-results
+          directory: tmp/codecov/test-results
           report_type: test_results
           token: ${{ secrets.CODECOV_TOKEN }}
       - name: Analyze emitted files

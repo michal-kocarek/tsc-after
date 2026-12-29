@@ -6,6 +6,8 @@
 		"noEmitOnError": true,
 		"removeComments": true,
 		"rootDir": "src",
+		"incremental": true,
+		"tsBuildInfoFile": "dist/.tsbuildinfo.json",
 
 		"lib": [
 			// Same as @tsconfig/node16

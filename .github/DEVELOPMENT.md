@@ -190,7 +190,7 @@ TSC_AFTER_EXPECTED_TYPESCRIPT_VERSION=4.2.4 scripts/with-typescript-version 4.2.
 
 The helper puts the snapshot's `node_modules/.bin` first on `PATH`, but pnpm can select a colliding binary such as `typescript-7` for bare `tsc`.
 Commands that need the requested compiler should resolve `typescript` from the snapshot instead of relying on `tsc` from `PATH`.
-Each invocation copies the Git-selected working tree into its own fresh `.tmp` workspace and runs the command there.
+Each invocation copies the Git-selected working tree into its own fresh `tmp` workspace and runs the command there.
 Run only one E2E suite at a time because Vitest already runs compiler-spawning E2E tests concurrently.
 Run `pnpm clean` only after all helper invocations have exited.
 Testing a version does not by itself change the supported peer dependency range.
@@ -262,6 +262,8 @@ For E2E test authoring conventions, see [`src/__tests__/AGENTS.md`](../src/__tes
 The E2E project uses one worker and allows two concurrent tests in CI or three locally, as configured in `vitest.config.ts`.
 E2E tests run `tsc` and `tsc-after` subprocesses, so excessive parallelism can starve CPU on resource-constrained GitHub Actions runners and cause timeouts.
 Keeping one worker prevents concurrent test limits from multiplying across files.
+The E2E project has a later `sequence.groupOrder` than unit tests, keeping projects with different worker limits in separate groups.
+Keep isolation enabled: compiler tests mock TypeScript in separate files, and disabling isolation can leave module mocks shared across files.
 For different local limits, adjust the E2E project's `maxConcurrency` in `vitest.config.ts`; higher values may cause timeouts.
 Vitest's `--maxConcurrency` flag does not override this project-level setting.
 
@@ -270,6 +272,7 @@ Add a separate `fixtures/<name>/` directory and pass `fixtureDir` to `withProjec
 Set `"types": []` in fixture tsconfigs and spread `ISOLATED_COMPILER_OPTIONS` from `src/__tests__/project.ts` into `compilerOptions` written by tests.
 E2E projects live inside the repository, so without this isolation `tsc` automatically includes the repository's `@types` packages, which older supported TypeScript versions cannot parse.
 Compare `readTree(projectDir)` before and after to check that files and symbolic links are unchanged, and use `cliOutcome` to check failure results.
+For TypeScript compiler observations and their conformance evidence, see [TypeScript behavior notes](../docs/typescript-behavior.md).
 
 ## Type Checking
 

@@ -156,12 +156,12 @@ describe(loadProject, () => {
 	it.for([
 		{
 			compilerOptions: { incremental: true },
-			name: "the build-info file for incremental",
+			name: "the .tsbuildinfo file for incremental",
 			outputPaths: ["dist/src/index.js", "dist/tsconfig.tsbuildinfo"],
 		},
 		{
 			compilerOptions: { composite: true },
-			name: "the build-info file for composite",
+			name: "the .tsbuildinfo file for composite",
 			outputPaths: [
 				"dist/src/index.js",
 				"dist/src/index.d.ts",
@@ -173,12 +173,12 @@ describe(loadProject, () => {
 				incremental: true,
 				tsBuildInfoFile: "dist/build.json",
 			},
-			name: "tsBuildInfoFile",
+			name: "uses tsBuildInfoFile for the .tsbuildinfo file path",
 			outputPaths: ["dist/src/index.js", "dist/build.json"],
 		},
 		{
 			compilerOptions: { tsBuildInfoFile: "dist/build.json" },
-			name: "no build-info file without incremental or composite",
+			name: "no .tsbuildinfo file without incremental or composite",
 			outputPaths: ["dist/src/index.js"],
 		},
 	])(
