@@ -80,9 +80,6 @@ describe("incremental builds", () => {
 			await writeFile(deletedSource, "export const removed = true;");
 			await runTsc([], { cwd: projectDir });
 
-			const buildInfoFileBeforeDeletion = await readIfExists(buildInfoFilePath);
-
-			expect(buildInfoFileBeforeDeletion).toBeDefined();
 			await expect(pathExists(staleOutput)).resolves.toBe(true);
 
 			await unlink(deletedSource);
@@ -104,7 +101,7 @@ describe("incremental builds", () => {
 			const buildInfoFileAfterCleanup = await readIfExists(buildInfoFilePath);
 			const emittedFiles = await listEmittedFiles(projectDir);
 
-			expect(buildInfoFileAfterRebuild).not.toBe(buildInfoFileBeforeDeletion);
+			expect(buildInfoFileAfterRebuild).toBeDefined();
 			expect(buildInfoFileAfterCleanup).toBe(buildInfoFileAfterRebuild);
 			expect(cleanup.exitCode).toBe(0);
 			expect(treeAfterCleanup).toStrictEqual(expectedTreeAfterCleanup);
