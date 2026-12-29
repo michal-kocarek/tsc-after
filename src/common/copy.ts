@@ -7,9 +7,11 @@ import type { Project } from "./project.ts";
 import { assertUnreachable, isNodeErrorOf, UserError } from "./errors.ts";
 import {
 	classifyDirEntry,
+	createPotentialPathMatcher,
 	displayPath,
 	findUnsafeDirectoryComponent,
 	isPathInside,
+	isPossiblyInside,
 	lstatIfExists,
 	normalizedAncestorDirPaths,
 	normalizePathForComparison,
@@ -184,18 +186,24 @@ function assertDestinationsDoNotConflict(
 	useCaseSensitiveFileNames: boolean,
 	cwd: string,
 ): void {
-	const normalizedOutputPaths = new Set(
-		[...outputPaths].map((outputPath) =>
-			normalizePathForComparison(outputPath, useCaseSensitiveFileNames),
-		),
+	const normalizedOutputPaths = createPotentialPathMatcher(
+		[...outputPaths],
+		useCaseSensitiveFileNames,
 	);
-	const normalizedOutputAncestorPaths = new Set(
+	const normalizedOutputAncestorPaths = createPotentialPathMatcher(
 		[...outputPaths].flatMap((outputPath) =>
 			normalizedAncestorDirPaths(outputPath, outDir, useCaseSensitiveFileNames),
 		),
+		useCaseSensitiveFileNames,
 	);
-	const normalizedDestinations = new Set<string>();
-	const normalizedDestinationAncestorPaths = new Set<string>();
+	const normalizedDestinations = createPotentialPathMatcher(
+		[],
+		useCaseSensitiveFileNames,
+	);
+	const normalizedDestinationAncestorPaths = createPotentialPathMatcher(
+		[],
+		useCaseSensitiveFileNames,
+	);
 
 	for (const destinationPath of destinationPaths) {
 		const normalizedDestinationPath = normalizePathForComparison(
@@ -457,8 +465,8 @@ function validateSource(
 	// resolveCleanupRoots guarantees root paths have no symbolic-link components below cwd.
 	for (const root of roots) {
 		if (
-			isPathInside(root.path, sourcePath, useCaseSensitiveFileNames) ||
-			isPathInside(root.path, sourceRealPath, useCaseSensitiveFileNames)
+			isPossiblyInside(root.path, sourcePath, useCaseSensitiveFileNames) ||
+			isPossiblyInside(root.path, sourceRealPath, useCaseSensitiveFileNames)
 		) {
 			throw refusingCopySource(
 				sourceDisplayPath,
@@ -467,8 +475,8 @@ function validateSource(
 		}
 		if (
 			kind === "directory" &&
-			(isPathInside(sourcePath, root.path, useCaseSensitiveFileNames) ||
-				isPathInside(sourceRealPath, root.path, useCaseSensitiveFileNames))
+			(isPossiblyInside(sourcePath, root.path, useCaseSensitiveFileNames) ||
+				isPossiblyInside(sourceRealPath, root.path, useCaseSensitiveFileNames))
 		) {
 			throw refusingCopySource(
 				sourceDisplayPath,

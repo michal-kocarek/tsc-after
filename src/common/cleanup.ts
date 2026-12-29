@@ -6,9 +6,11 @@ import type { Project } from "./project.ts";
 import { assertUnreachable, isNodeErrorOf, UserError } from "./errors.ts";
 import {
 	classifyDirEntry,
+	createExistingPathMatcher,
 	displayPath,
 	findUnsafeDirectoryComponent,
 	isPathInside,
+	isPossiblyInside,
 	lstatIfExists,
 	normalizedAncestorDirPaths,
 	normalizePathForComparison,
@@ -82,34 +84,25 @@ export function planCleanup(
 	copyDestinations: readonly string[],
 ): CleanupPlan {
 	const { outDir, useCaseSensitiveFileNames } = project;
-	const normalizedOutputPaths = new Set(
-		[...project.outputPaths].map((filePath) =>
-			normalizePathForComparison(filePath, useCaseSensitiveFileNames),
-		),
+	const isOutputPath = createExistingPathMatcher(
+		[...project.outputPaths],
+		useCaseSensitiveFileNames,
 	);
-	const normalizedCopyDestinations = new Set(
-		copyDestinations.map((filePath) =>
-			normalizePathForComparison(filePath, useCaseSensitiveFileNames),
-		),
+	const isCopyDestination = createExistingPathMatcher(
+		copyDestinations,
+		useCaseSensitiveFileNames,
 	);
-	const normalizedCopyDestinationDirs = new Set(
+	const isCopyDestinationDir = createExistingPathMatcher(
 		copyDestinations.flatMap((filePath) =>
 			normalizedAncestorDirPaths(filePath, outDir, useCaseSensitiveFileNames),
 		),
+		useCaseSensitiveFileNames,
 	);
-	const isCopyDestinationDir = (dirPath: string) =>
-		normalizedCopyDestinationDirs.has(
-			normalizePathForComparison(dirPath, useCaseSensitiveFileNames),
-		);
 	const getKeepReason = (filePath: string): SkipReason | undefined => {
-		const normalizedPath = normalizePathForComparison(
-			filePath,
-			useCaseSensitiveFileNames,
-		);
-		if (normalizedCopyDestinations.has(normalizedPath)) {
+		if (isCopyDestination(filePath)) {
 			return "copy destination";
 		}
-		if (normalizedOutputPaths.has(normalizedPath)) {
+		if (isOutputPath(filePath)) {
 			return "expected output file";
 		}
 		return undefined;
@@ -298,8 +291,8 @@ export function resolveCleanupRoots(
 				}
 			}
 			if (
-				isPathInside(root.path, filePath, useCaseSensitiveFileNames) ||
-				isPathInside(root.path, realFilePath, useCaseSensitiveFileNames)
+				isPossiblyInside(root.path, filePath, useCaseSensitiveFileNames) ||
+				isPossiblyInside(root.path, realFilePath, useCaseSensitiveFileNames)
 			) {
 				throw new UserError(
 					`Refusing to clean ${root.name} '${root.relativePath}': it contains source file '${displayPath(cwd, file)}'.`,
