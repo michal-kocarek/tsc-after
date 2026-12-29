@@ -26,7 +26,7 @@ try {
 	}
 	if (!matrix.include.every(isValidEntry)) {
 		throw new Error(
-			".github/ci-matrix.json5 entries must define a supported os, optional non-empty node and typescript versions, and boolean pr and prFull fields",
+			".github/ci-matrix.json5 entries must define a supported os, optional non-empty node and typescript versions, and boolean saveCache, pr and prFull fields",
 		);
 	}
 
@@ -64,6 +64,8 @@ function isValidEntry(entry) {
 			(typeof entry.node === "string" && entry.node !== "")) &&
 		(!Object.hasOwn(entry, "typescript") ||
 			(typeof entry.typescript === "string" && entry.typescript !== "")) &&
+		(!Object.hasOwn(entry, "saveCache") ||
+			typeof entry.saveCache === "boolean") &&
 		(!Object.hasOwn(entry, "pr") || typeof entry.pr === "boolean") &&
 		(!Object.hasOwn(entry, "prFull") || typeof entry.prFull === "boolean")
 	);

@@ -6,6 +6,9 @@ inputs:
   cache:
     description: Cache pnpm dependencies and runtime.
     default: "true"
+  save-cache:
+    description: Save the pnpm store cache at the end of the job.
+    default: "false"
 
 runs:
   steps:
@@ -13,5 +16,6 @@ runs:
     - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
       with:
         cache: ${{ inputs.cache }}
+        save-cache: ${{ inputs.save-cache }}
         require-lockfile: true
   using: composite
