@@ -21,13 +21,13 @@ When a cycle keeps something, `tsc-after` schedules one capped follow-up cycle, 
 - **Only copy on copy-source changes.** Copying never removes files, so only a cycle's cleanup removes what a deleted copy-source file was copied to.
 - **Keep an output while any file that could produce it exists.** This would keep outputs of existing files outside the program forever, such as newly excluded tests; checking whether the file changed since the removal was first planned keeps those removable.
 - **Ignore changes in cleanup roots while a cycle applies its own changes.** This saves one silent cycle after each cycle that changed files, but it could also hide a `tsc` write landing at the same moment, which may be the only notice of it.
-- **Hold back until `tsc` writes `.tsbuildinfo` after a deletion.** This protects users who run `tsc-after --watch` while `tsc` is stopped, which the assumption above rules out; it would also help only with `incremental`.
+- **Hold back until `tsc` writes the `.tsbuildinfo` file after a deletion.** This protects users who run `tsc-after --watch` while `tsc` is stopped, which the assumption above rules out; it would also help only with `incremental`.
 
 ## Consequences
 
 - An output removed while its source file existed and never changed as far as `tsc` could tell is lost: `tsc --watch` doesn't write unchanged files again ([TypeScript #30602](https://github.com/microsoft/TypeScript/issues/30602)).
   A source file whose deletion `tsc --watch` compiled is written again when it's restored unchanged, and copy destinations are copied again by the next cycle, so removing those is recoverable.
-  With `incremental`, a lost output stays lost across `tsc` restarts until its source changes or `.tsbuildinfo` is deleted.
+  With `incremental`, a lost output stays lost across `tsc` restarts until its source changes or the `.tsbuildinfo` file is deleted.
 - Stale outputs, including former copy destinations and those found at startup, stay a few seconds longer than strictly needed.
 - A missed filesystem event can only delay a cycle, never cause a wrong removal, because every cycle reloads the project from disk; so watch mode needs no complete coverage of the files TypeScript reads, including module-resolution candidates.
 - Cleanup can run during a failed build, for example removing the output of a deleted source file that another file still imports while `noEmitOnError` blocks the build; fixing the build repairs `outDir`.

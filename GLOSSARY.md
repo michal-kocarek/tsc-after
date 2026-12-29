@@ -13,8 +13,12 @@ The files in a project's program that `tsc` emits for: the root files and everyt
 _Avoid_: input files, root files (root files are only those matched by `files` and `include`)
 
 **Outputs**:
-The files `tsc` would write for a project's source files; also called _emitted files_, and writing them is _emit_.
+The files `tsc` would write for a project's source files, plus its `.tsbuildinfo` file when it writes one; also called _emitted files_, and writing them is _emit_.
 _Avoid_: build artifacts, dist files
+
+**`.tsbuildinfo` file**:
+TypeScript's build state file for incremental or composite projects; `tsBuildInfoFile` can set its path and filename, so the file need not literally end in `.tsbuildinfo`.
+_Avoid_: build info file
 
 **Cleanup root**:
 The `outDir`, or a `declarationDir` outside it, whose stale outputs `tsc-after` removes.

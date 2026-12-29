@@ -116,9 +116,10 @@ export class TypeScript7Compiler implements Compiler {
 						getOutputFileNames(outputOptions, fileName),
 					),
 				);
-				const tsBuildInfoFile = getTsBuildInfoEmitOutputFilePath(outputOptions);
-				if (tsBuildInfoFile !== undefined) {
-					outputPaths.add(tsBuildInfoFile);
+				const buildInfoFilePath =
+					getTsBuildInfoEmitOutputFilePath(outputOptions);
+				if (buildInfoFilePath !== undefined) {
+					outputPaths.add(buildInfoFilePath);
 				}
 				return outputPaths;
 			},

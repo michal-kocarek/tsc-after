@@ -255,89 +255,89 @@ describe(getOutputFileNames, () => {
 });
 
 describe(getTsBuildInfoEmitOutputFilePath, () => {
-	const buildInfoCases = [
+	const buildInfoFileCases = [
 		{
+			buildInfoFilePath: undefined,
 			configFileName: "tsconfig.json",
-			name: "writes none without incremental or composite",
+			name: "writes no .tsbuildinfo file without incremental or composite",
 			options: { outDir: "dist" },
-			tsBuildInfoFile: undefined,
 		},
 		{
+			buildInfoFilePath: undefined,
 			configFileName: "tsconfig.json",
 			name: "ignores tsBuildInfoFile without incremental or composite",
 			options: { outDir: "dist", tsBuildInfoFile: "dist/build.json" },
-			tsBuildInfoFile: undefined,
 		},
 		{
+			buildInfoFilePath: path.join(outputDir, "tsconfig.tsbuildinfo"),
 			configFileName: "tsconfig.json",
-			name: "names it after the config in outDir for incremental",
+			name: "names the .tsbuildinfo file after the config in outDir for incremental",
 			options: { incremental: true, outDir: "dist" },
-			tsBuildInfoFile: path.join(outputDir, "tsconfig.tsbuildinfo"),
 		},
 		{
+			buildInfoFilePath: path.join(outputDir, "tsconfig.tsbuildinfo"),
 			configFileName: "tsconfig.json",
-			name: "names it after the config in outDir for composite",
+			name: "names the .tsbuildinfo file after the config in outDir for composite",
 			options: { composite: true, outDir: "dist" },
-			tsBuildInfoFile: path.join(outputDir, "tsconfig.tsbuildinfo"),
 		},
 		{
+			buildInfoFilePath: path.join(outputDir, "tsconfig.tsbuildinfo"),
 			configFileName: "tsconfig.json",
-			name: "places it in outDir when rootDir is the config directory",
+			name: "places the .tsbuildinfo file in outDir when rootDir is the config directory",
 			options: { incremental: true, outDir: "dist", rootDir: "." },
-			tsBuildInfoFile: path.join(outputDir, "tsconfig.tsbuildinfo"),
 		},
 		{
+			buildInfoFilePath: path.join(projectDir, "tsconfig.tsbuildinfo"),
 			configFileName: "tsconfig.json",
-			name: "places it relative to rootDir",
+			name: "places the .tsbuildinfo file relative to rootDir",
 			options: { incremental: true, outDir: "dist", rootDir: "src" },
-			tsBuildInfoFile: path.join(projectDir, "tsconfig.tsbuildinfo"),
 		},
 		{
+			buildInfoFilePath: path.join(projectDir, "tsconfig.tsbuildinfo"),
 			configFileName: "tsconfig.json",
-			name: "places it next to the config without outDir",
+			name: "places the .tsbuildinfo file next to the config without outDir",
 			options: { incremental: true },
-			tsBuildInfoFile: path.join(projectDir, "tsconfig.tsbuildinfo"),
 		},
 		{
+			buildInfoFilePath: path.join(outputDir, "state/build.json"),
 			configFileName: "tsconfig.json",
-			name: "uses tsBuildInfoFile",
+			name: "uses tsBuildInfoFile for the .tsbuildinfo file path",
 			options: {
 				incremental: true,
 				outDir: "dist",
 				tsBuildInfoFile: "dist/state/build.json",
 			},
-			tsBuildInfoFile: path.join(outputDir, "state/build.json"),
 		},
 		{
+			buildInfoFilePath: path.join(outputDir, "my-config.tsbuildinfo"),
 			configFileName: "my-config",
 			name: "names it after a config without an extension",
 			options: { incremental: true, outDir: "dist" },
-			tsBuildInfoFile: path.join(outputDir, "my-config.tsbuildinfo"),
 		},
 		{
+			buildInfoFilePath: path.join(outputDir, "tsconfig.custom.tsbuildinfo"),
 			configFileName: "tsconfig.custom",
 			name: "keeps an unknown config extension",
 			options: { incremental: true, outDir: "dist" },
-			tsBuildInfoFile: path.join(outputDir, "tsconfig.custom.tsbuildinfo"),
 		},
 	] as const;
 
-	it.for(buildInfoCases)(
+	it.for(buildInfoFileCases)(
 		"$name",
-		({ configFileName, options, tsBuildInfoFile }, { expect }) => {
+		({ buildInfoFilePath, configFileName, options }, { expect }) => {
 			expect(
 				getTsBuildInfoEmitOutputFilePath({
 					configFilePath: getConfigFilePath(configFileName),
 					...options,
 				}),
-			).toBe(tsBuildInfoFile);
+			).toBe(buildInfoFilePath);
 		},
 	);
 
 	describe.runIf(typescriptVersion < TYPESCRIPT_7_0)(
 		"matches ts.getTsBuildInfoEmitOutputFilePath",
 		() => {
-			it.for(buildInfoCases)(
+			it.for(buildInfoFileCases)(
 				"$name",
 				({ configFileName, options }, { expect }) => {
 					const caseConfigFilePath = getConfigFilePath(configFileName);

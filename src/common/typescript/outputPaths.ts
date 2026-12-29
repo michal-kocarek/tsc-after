@@ -117,7 +117,7 @@ export function getOutputFileNames(
 	return outputFileNames;
 }
 
-/** Returns the build-info file `tsc` writes, or `undefined` when it writes none. */
+/** Returns the `.tsbuildinfo` file `tsc` writes, or `undefined` when it writes none. */
 export function getTsBuildInfoEmitOutputFilePath(
 	options: OutputOptions,
 ): string | undefined {
@@ -125,12 +125,12 @@ export function getTsBuildInfoEmitOutputFilePath(
 		return undefined;
 	}
 	const { configFilePath } = options;
-	const tsBuildInfoFile = resolveOptionPath(
+	const buildInfoFilePath = resolveOptionPath(
 		options.tsBuildInfoFile,
 		configFilePath,
 	);
-	if (tsBuildInfoFile !== undefined) {
-		return tsBuildInfoFile;
+	if (buildInfoFilePath !== undefined) {
+		return buildInfoFilePath;
 	}
 
 	const outDir = resolveOptionPath(options.outDir, configFilePath);

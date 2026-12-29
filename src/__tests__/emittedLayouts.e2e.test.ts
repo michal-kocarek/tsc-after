@@ -184,14 +184,14 @@ const emittedLayouts: EmittedLayout[] = [
 	{
 		compilerOptions: { incremental: true, rootDir: "src" },
 		include: ["src"],
-		name: "incremental with build info outside outDir",
+		name: "incremental with .tsbuildinfo file outside outDir",
 		sourceFiles: { "src/lib.ts": "export const value = 1;" },
 		staleFiles: ["dist/tsconfig.tsbuildinfo"],
 	},
 	{
 		compilerOptions: { incremental: true },
 		include: ["src"],
-		name: "incremental with build info in outDir",
+		name: "incremental with .tsbuildinfo file in outDir",
 		sourceFiles: { "src/lib.ts": "export const value = 1;" },
 	},
 	{
@@ -207,7 +207,7 @@ const emittedLayouts: EmittedLayout[] = [
 			tsBuildInfoFile: "dist/state/build.json",
 		},
 		include: ["src"],
-		name: "tsBuildInfoFile in outDir",
+		name: "configured .tsbuildinfo file path in outDir",
 		sourceFiles: { "src/lib.ts": "export const value = 1;" },
 		staleFiles: ["dist/state/previous.json", "dist/tsconfig.tsbuildinfo"],
 	},

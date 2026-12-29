@@ -80,11 +80,11 @@ export class TypeScriptPre7Compiler implements Compiler {
 				outputPaths.add(outputPath);
 			}
 		}
-		const tsBuildInfoFile = ts.getTsBuildInfoEmitOutputFilePath(
+		const buildInfoFilePath = ts.getTsBuildInfoEmitOutputFilePath(
 			parsedCommandLine.options,
 		);
-		if (tsBuildInfoFile !== undefined) {
-			outputPaths.add(tsBuildInfoFile);
+		if (buildInfoFilePath !== undefined) {
+			outputPaths.add(buildInfoFilePath);
 		}
 
 		return outputPaths;

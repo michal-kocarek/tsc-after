@@ -75,7 +75,7 @@ describe("watch", { tags: ["extended"] }, () => {
 				tsBuildInfoFile: "dist/tsconfig.tsbuildinfo",
 			});
 			await writeJson(projectDir, "src/schema.json", { version: 1 });
-			// An empty program gets no build info file.
+			// An empty program gets no `.tsbuildinfo` file.
 			await writeFile(join(projectDir, "src/lib.ts"), "export const a = 1;\n");
 			await runTsc([], { cwd: projectDir });
 			await writeFile(join(projectDir, "dist/stale.js"), "stale");
