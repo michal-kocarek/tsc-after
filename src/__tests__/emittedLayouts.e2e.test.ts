@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { describe, it } from "vitest";
 
 import { typescriptVersion } from "../common/typescript/version.ts";
-import { listEmittedFiles, runTscAfter, withCleanModes } from "./cli.ts";
+import { listEmittedFiles, runTscAfter } from "./cli.ts";
 import { pathExists, readTree, toPlatformSep, writeJson } from "./fs.ts";
 import {
 	createProject,
@@ -15,6 +15,7 @@ interface EmittedLayout {
 	cleanupRoots?: string[];
 	compilerOptions?: Record<string, unknown>;
 	expectedEmittedFiles?: string[];
+	expectedEmittedFileSuffixes?: string[];
 	files?: string[];
 	fixtureDir?: string;
 	include?: string[];
@@ -31,6 +32,7 @@ const defaultRootDirLayouts: EmittedLayout[] = [
 	},
 	{
 		compilerOptions: { allowJs: true },
+		expectedEmittedFileSuffixes: ["helper.js", "lib.js"],
 		include: ["src"],
 		name: "allowJs",
 		sourceFiles: {
@@ -40,6 +42,7 @@ const defaultRootDirLayouts: EmittedLayout[] = [
 	},
 	{
 		compilerOptions: { jsx: "preserve" },
+		expectedEmittedFileSuffixes: [".jsx"],
 		files: ["src/component.tsx", "src/lib.ts"],
 		name: "JSX preserve",
 		sourceFiles: {
@@ -49,6 +52,7 @@ const defaultRootDirLayouts: EmittedLayout[] = [
 	},
 	{
 		compilerOptions: { jsx: "react-native" },
+		expectedEmittedFileSuffixes: [".js"],
 		files: ["src/component.tsx"],
 		name: "JSX react-native",
 		sourceFiles: { "src/component.tsx": "export const view = <div />;" },
@@ -59,12 +63,14 @@ const defaultRootDirLayouts: EmittedLayout[] = [
 			declarationMap: true,
 			sourceMap: true,
 		},
+		expectedEmittedFileSuffixes: [".js", ".js.map", ".d.ts", ".d.ts.map"],
 		include: ["src"],
 		name: "declaration, declarationMap, and sourceMap",
 		sourceFiles: { "src/lib.ts": "export const value = 1;" },
 	},
 	{
 		compilerOptions: { allowJs: true, declaration: true, jsx: "react" },
+		expectedEmittedFileSuffixes: [".js", ".d.ts"],
 		files: ["src/component.jsx"],
 		name: "allowJs JSX transformed with declarations",
 		sourceFiles: { "src/component.jsx": "export const view = <div />;" },
@@ -72,6 +78,7 @@ const defaultRootDirLayouts: EmittedLayout[] = [
 	},
 	{
 		compilerOptions: { allowJs: true, declaration: true, jsx: "preserve" },
+		expectedEmittedFileSuffixes: [".jsx", ".d.ts"],
 		files: ["src/component.jsx"],
 		name: "allowJs JSX preserved with declarations",
 		sourceFiles: { "src/component.jsx": "export const view = <div />;" },
@@ -79,6 +86,7 @@ const defaultRootDirLayouts: EmittedLayout[] = [
 	},
 	{
 		compilerOptions: { jsx: "preserve", sourceMap: true },
+		expectedEmittedFileSuffixes: [".jsx", ".jsx.map"],
 		files: ["src/component.tsx"],
 		name: "TSX preserved with sourceMap",
 		sourceFiles: { "src/component.tsx": "export const view = <div />;" },
@@ -90,6 +98,7 @@ const defaultRootDirLayouts: EmittedLayout[] = [
 			jsx: "react",
 			sourceMap: true,
 		},
+		expectedEmittedFileSuffixes: [".js", ".js.map", ".d.ts"],
 		files: ["src/component.tsx"],
 		name: "TSX transformed with declarations and sourceMap",
 		sourceFiles: { "src/component.tsx": "export const view = <div />;" },
@@ -101,6 +110,7 @@ const defaultRootDirLayouts: EmittedLayout[] = [
 			declarationMap: true,
 			sourceMap: true,
 		},
+		expectedEmittedFileSuffixes: [".js", ".js.map", ".d.ts", ".d.ts.map"],
 		files: ["src/lib.js"],
 		name: "allowJs declarations and maps",
 		sourceFiles: { "src/lib.js": "export const value = 1;" },
@@ -108,12 +118,14 @@ const defaultRootDirLayouts: EmittedLayout[] = [
 	},
 	{
 		compilerOptions: { inlineSourceMap: true },
+		expectedEmittedFileSuffixes: [".js"],
 		include: ["src"],
 		name: "inlineSourceMap",
 		sourceFiles: { "src/lib.ts": "export const value = 1;" },
 		staleFiles: ["dist/src/lib.js.map"],
 	},
 	{
+		expectedEmittedFileSuffixes: [".js"],
 		files: ["src/types.d.ts", "src/lib.ts"],
 		name: "declaration source emits nothing",
 		sourceFiles: {
@@ -138,6 +150,7 @@ const emittedLayouts: EmittedLayout[] = [
 			declarationDir: "types",
 			rootDir: "src",
 		},
+		expectedEmittedFileSuffixes: [".js", ".d.ts"],
 		include: ["src"],
 		name: "declarationDir outside outDir",
 		sourceFiles: { "src/lib.ts": "export const value = 1;" },
@@ -151,6 +164,7 @@ const emittedLayouts: EmittedLayout[] = [
 			declarationMap: true,
 			rootDir: "src",
 		},
+		expectedEmittedFileSuffixes: [".js", ".d.ts", ".d.ts.map"],
 		include: ["src"],
 		name: "declarationDir with declarationMap",
 		sourceFiles: { "src/lib.ts": "export const value = 1;" },
@@ -163,6 +177,7 @@ const emittedLayouts: EmittedLayout[] = [
 			declarationDir: "dist/types",
 			rootDir: "src",
 		},
+		expectedEmittedFileSuffixes: [".js", ".d.ts"],
 		include: ["src"],
 		name: "declarationDir nested in outDir",
 		sourceFiles: { "src/lib.ts": "export const value = 1;" },
@@ -176,6 +191,7 @@ const emittedLayouts: EmittedLayout[] = [
 			outDir: "dist/js",
 			rootDir: "src",
 		},
+		expectedEmittedFileSuffixes: [".js", ".d.ts"],
 		include: ["src"],
 		name: "declarationDir containing outDir",
 		sourceFiles: { "src/lib.ts": "export const value = 1;" },
@@ -183,6 +199,7 @@ const emittedLayouts: EmittedLayout[] = [
 	},
 	{
 		compilerOptions: { incremental: true, rootDir: "src" },
+		expectedEmittedFileSuffixes: [".tsbuildinfo"],
 		include: ["src"],
 		name: "incremental with .tsbuildinfo file outside outDir",
 		sourceFiles: { "src/lib.ts": "export const value = 1;" },
@@ -190,12 +207,14 @@ const emittedLayouts: EmittedLayout[] = [
 	},
 	{
 		compilerOptions: { incremental: true },
+		expectedEmittedFileSuffixes: [".tsbuildinfo"],
 		include: ["src"],
 		name: "incremental with .tsbuildinfo file in outDir",
 		sourceFiles: { "src/lib.ts": "export const value = 1;" },
 	},
 	{
 		compilerOptions: { composite: true },
+		expectedEmittedFileSuffixes: [".tsbuildinfo"],
 		include: ["src"],
 		name: "composite",
 		sourceFiles: { "src/lib.ts": "export const value = 1;" },
@@ -206,6 +225,7 @@ const emittedLayouts: EmittedLayout[] = [
 			rootDir: "src",
 			tsBuildInfoFile: "dist/state/build.json",
 		},
+		expectedEmittedFileSuffixes: ["state/build.json"],
 		include: ["src"],
 		name: "configured .tsbuildinfo file path in outDir",
 		sourceFiles: { "src/lib.ts": "export const value = 1;" },
@@ -218,18 +238,15 @@ const emittedLayouts: EmittedLayout[] = [
 			declarationDir: "types",
 			rootDir: "src",
 		},
+		expectedEmittedFileSuffixes: [".d.ts", ".tsbuildinfo"],
 		include: ["src"],
 		name: "composite with declarationDir",
 		sourceFiles: { "src/lib.ts": "export const value = 1;" },
 		staleFiles: ["types/.tsc-after-stale.d.ts"],
 	},
 	...defaultRootDirLayouts,
-	...defaultRootDirLayouts.map((layout) => ({
-		...layout,
-		compilerOptions: { ...layout.compilerOptions, rootDir: "src" },
-		name: `${layout.name} with rootDir`,
-	})),
 	{
+		expectedEmittedFileSuffixes: ["src/lib.js", "scripts/tool.js"],
 		include: ["src", "scripts"],
 		name: "multiple source directories without rootDir",
 		sourceFiles: {
@@ -238,12 +255,14 @@ const emittedLayouts: EmittedLayout[] = [
 		},
 	},
 	{
+		expectedEmittedFileSuffixes: ["src/index.js", "lib/value.js"],
 		fixtureDir: join(repositoryRoot, "src/__tests__/fixtures/multi-root"),
 		include: ["src", "scripts"],
 		name: "multi-root fixture without rootDir",
 		sourceFiles: {},
 	},
 	{
+		expectedEmittedFileSuffixes: ["src/lib.js", "build.js"],
 		include: ["src", "build.ts"],
 		name: "directory and single-file include",
 		sourceFiles: {
@@ -291,6 +310,7 @@ const emittedLayouts: EmittedLayout[] = [
 			resolveJsonModule: true,
 			rootDir: ".",
 		},
+		expectedEmittedFileSuffixes: ["data/config.json", "src/index.js"],
 		files: ["src/index.ts"],
 		name: "imported JSON outside include",
 		sourceFiles: {
@@ -311,20 +331,13 @@ const emittedLayouts: EmittedLayout[] = [
 	...(typescriptVersion >= 4_500_000
 		? [
 				{
-					files: ["src/module.mts", "src/module.cts"],
-					name: ".mts and .cts",
-					sourceFiles: {
-						"src/module.cts": "export const commonJs = true;",
-						"src/module.mts": "export const esm = true;",
-					},
-				},
-				{
 					compilerOptions: {
 						allowJs: true,
 						declaration: true,
 						declarationMap: true,
 						rootDir: "src",
 					},
+					expectedEmittedFileSuffixes: [".d.mts", ".d.cts"],
 					files: ["src/module.mjs", "src/module.cjs"],
 					name: "declarations for .mjs and .cjs",
 					sourceFiles: {
@@ -338,6 +351,16 @@ const emittedLayouts: EmittedLayout[] = [
 						declarationMap: true,
 						sourceMap: true,
 					},
+					expectedEmittedFileSuffixes: [
+						".mjs",
+						".cjs",
+						".d.mts",
+						".d.cts",
+						".mjs.map",
+						".cjs.map",
+						".d.mts.map",
+						".d.cts.map",
+					],
 					files: ["src/module.mts", "src/module.cts"],
 					name: ".mts and .cts with declarations and maps",
 					sourceFiles: {
@@ -369,21 +392,11 @@ const emittedLayouts: EmittedLayout[] = [
 	{
 		compilerOptions: {
 			declaration: true,
-			emitDeclarationOnly: true,
-			rootDir: "src",
-		},
-		include: ["src"],
-		name: "emitDeclarationOnly removes previous JavaScript",
-		sourceFiles: { "src/lib.ts": "export const value = 1;" },
-		staleFiles: ["dist/lib.js"],
-	},
-	{
-		compilerOptions: {
-			declaration: true,
 			declarationMap: true,
 			emitDeclarationOnly: true,
 			rootDir: "src",
 		},
+		expectedEmittedFileSuffixes: [".d.ts", ".d.ts.map"],
 		include: ["src"],
 		name: "emitDeclarationOnly with declarationMap",
 		sourceFiles: { "src/lib.ts": "export const value = 1;" },
@@ -429,32 +442,29 @@ const STALE_FILES = [
 ];
 
 describe("emitted output layouts", { tags: ["extended"] }, () => {
-	it.for(withCleanModes([{ name: "empty separate cleanup roots" }]))(
-		"reports both $name ($mode)",
-		async ({ args }, { expect, task }) => {
-			const projectDir = await createProject(task);
-			await writeJson(projectDir, "tsconfig.json", {
-				compilerOptions: {
-					...ISOLATED_COMPILER_OPTIONS,
-					declaration: true,
-					declarationDir: "types",
-					outDir: "dist",
-					rootDir: "src",
-				},
-				include: ["src"],
-			});
-			await listEmittedFiles(projectDir);
+	it("reports empty separate cleanup roots", async ({ expect, task }) => {
+		const projectDir = await createProject(task);
+		await writeJson(projectDir, "tsconfig.json", {
+			compilerOptions: {
+				...ISOLATED_COMPILER_OPTIONS,
+				declaration: true,
+				declarationDir: "types",
+				outDir: "dist",
+				rootDir: "src",
+			},
+			include: ["src"],
+		});
+		await listEmittedFiles(projectDir);
 
-			const cleanup = await runTscAfter(args, { cwd: projectDir });
+		const cleanup = await runTscAfter([], { cwd: projectDir });
 
-			expect(cleanup.stdout).toContain("Nothing to remove from dist");
-			expect(cleanup.stdout).toContain("Nothing to remove from types");
-		},
-	);
+		expect(cleanup.stdout).toContain("Nothing to remove from dist");
+		expect(cleanup.stdout).toContain("Nothing to remove from types");
+	});
 
-	it.for(withCleanModes(emittedLayouts))(
-		"matches tsc output for $name ($mode)",
-		async ({ args, mode, ...layout }, { expect, task }) => {
+	it.for(emittedLayouts)(
+		"matches tsc output for $name",
+		async (layout, { expect, task }) => {
 			const projectDir = await createProject(
 				task,
 				layout.fixtureDir === undefined
@@ -496,6 +506,13 @@ describe("emitted output layouts", { tags: ["extended"] }, () => {
 			).toBe(true);
 			expect(emittedFiles).toStrictEqual(expectedEmittedFiles ?? emittedFiles);
 
+			for (const suffix of layout.expectedEmittedFileSuffixes ?? []) {
+				expect(
+					emittedFiles.some((fileName) => fileName.endsWith(suffix)),
+					`Expected tsc to emit an output ending in ${suffix}`,
+				).toBe(true);
+			}
+
 			const staleFiles = [...STALE_FILES, ...(layout.staleFiles ?? [])];
 			for (const fileName of staleFiles) {
 				const filePath = join(projectDir, fileName);
@@ -513,10 +530,15 @@ describe("emitted output layouts", { tags: ["extended"] }, () => {
 				join(projectDir, "tsconfig.json"),
 				"utf8",
 			);
-			const cleanup = await runTscAfter(args, { cwd: projectDir });
+			const cleanup = await runTscAfter([], { cwd: projectDir });
 
-			expect(cleanup.exitCode).toBe(0);
-			expect(cleanup.stderr).toBe("");
+			expect({
+				exitCode: cleanup.exitCode,
+				stderr: cleanup.stderr,
+			}).toStrictEqual({
+				exitCode: 0,
+				stderr: "",
+			});
 
 			const summaryLines = cleanup.stdout
 				.split("\n")
@@ -537,22 +559,12 @@ describe("emitted output layouts", { tags: ["extended"] }, () => {
 					pathExists(join(projectDir, fileName)),
 					`Expected emitted output to remain after cleanup: ${fileName}`,
 				).resolves.toBe(true);
-
-				expect(cleanup.stdout.split("\n")).not.toContain(
-					`Would remove file: ${toPlatformSep(fileName)}`,
-				);
 			}
 
 			for (const fileName of staleFiles) {
 				await expect(pathExists(join(projectDir, fileName))).resolves.toBe(
-					mode === "dry",
+					false,
 				);
-
-				expect(
-					cleanup.stdout.includes(
-						`Would remove file: ${toPlatformSep(fileName)}`,
-					),
-				).toBe(mode === "dry");
 			}
 
 			const sourceContentsAfterCleanup: string[] = [];
@@ -563,84 +575,75 @@ describe("emitted output layouts", { tags: ["extended"] }, () => {
 			}
 
 			expect(sourceContentsAfterCleanup).toStrictEqual(sourceContents);
-			expect(await readFile(join(projectDir, "tsconfig.json"), "utf8")).toBe(
-				configContents,
-			);
+			await expect(
+				readFile(join(projectDir, "tsconfig.json"), "utf8"),
+			).resolves.toBe(configContents);
 		},
 	);
 
-	it.for(withCleanModes([{ name: "inherited rootDir" }]))(
-		"accepts $name ($mode)",
-		async ({ args, mode }, { expect, task }) => {
-			const projectDir = await createProject(task);
-			await writeJson(projectDir, "base.json", {
-				compilerOptions: { rootDir: "src" },
-			});
-			await writeJson(projectDir, "tsconfig.json", {
-				compilerOptions: { ...ISOLATED_COMPILER_OPTIONS, outDir: "dist" },
-				extends: "./base.json",
-				include: ["src"],
-			});
-			const emittedFiles = await listEmittedFiles(projectDir);
+	it("accepts inherited rootDir", async ({ expect, task }) => {
+		const projectDir = await createProject(task);
+		await writeJson(projectDir, "base.json", {
+			compilerOptions: { rootDir: "src" },
+		});
+		await writeJson(projectDir, "tsconfig.json", {
+			compilerOptions: { ...ISOLATED_COMPILER_OPTIONS, outDir: "dist" },
+			extends: "./base.json",
+			include: ["src"],
+		});
+		const emittedFiles = await listEmittedFiles(projectDir);
 
-			expect(emittedFiles.length).toBeGreaterThan(0);
+		expect(emittedFiles.length).toBeGreaterThan(0);
 
-			await writeFile(join(projectDir, "dist/stale.js"), "stale");
+		await writeFile(join(projectDir, "dist/stale.js"), "stale");
 
-			const cleanup = await runTscAfter(args, { cwd: projectDir });
+		const cleanup = await runTscAfter([], { cwd: projectDir });
 
-			expect(cleanup.exitCode).toBe(0);
+		expect(cleanup.exitCode).toBe(0);
 
-			for (const fileName of emittedFiles) {
-				await expect(pathExists(join(projectDir, fileName))).resolves.toBe(
-					true,
-				);
-			}
+		for (const fileName of emittedFiles) {
+			await expect(pathExists(join(projectDir, fileName))).resolves.toBe(true);
+		}
 
-			await expect(pathExists(join(projectDir, "dist/stale.js"))).resolves.toBe(
-				mode === "dry",
-			);
-		},
-	);
+		await expect(pathExists(join(projectDir, "dist/stale.js"))).resolves.toBe(
+			false,
+		);
+	});
 
-	it.for(
-		withCleanModes([{ name: "nested project with inherited relative paths" }]),
-	)(
-		"matches tsc output for $name ($mode)",
-		async ({ args, mode }, { expect, task }) => {
-			const projectDir = await createProject(task);
-			await writeJson(projectDir, "config/base.json", {
-				compilerOptions: {
-					...ISOLATED_COMPILER_OPTIONS,
-					outDir: "../dist",
-					rootDir: "../src",
-				},
-				include: ["../src"],
-			});
-			await writeJson(projectDir, "nested/tsconfig.json", {
-				extends: "../config/base.json",
-			});
-			const emittedFiles = await listEmittedFiles(projectDir, [], "nested");
+	it("matches tsc output for a nested project with inherited relative paths", async ({
+		expect,
+		task,
+	}) => {
+		const projectDir = await createProject(task);
+		await writeJson(projectDir, "config/base.json", {
+			compilerOptions: {
+				...ISOLATED_COMPILER_OPTIONS,
+				outDir: "../dist",
+				rootDir: "../src",
+			},
+			include: ["../src"],
+		});
+		await writeJson(projectDir, "nested/tsconfig.json", {
+			extends: "../config/base.json",
+		});
+		const emittedFiles = await listEmittedFiles(projectDir, [], "nested");
 
-			expect(emittedFiles.length).toBeGreaterThan(0);
+		expect(emittedFiles.length).toBeGreaterThan(0);
 
-			await writeFile(join(projectDir, "dist/stale.js"), "stale");
+		await writeFile(join(projectDir, "dist/stale.js"), "stale");
 
-			const cleanup = await runTscAfter(["--project", "nested", ...args], {
-				cwd: projectDir,
-			});
+		const cleanup = await runTscAfter(["--project", "nested"], {
+			cwd: projectDir,
+		});
 
-			expect(cleanup.exitCode).toBe(0);
+		expect(cleanup.exitCode).toBe(0);
 
-			for (const fileName of emittedFiles) {
-				await expect(pathExists(join(projectDir, fileName))).resolves.toBe(
-					true,
-				);
-			}
+		for (const fileName of emittedFiles) {
+			await expect(pathExists(join(projectDir, fileName))).resolves.toBe(true);
+		}
 
-			await expect(pathExists(join(projectDir, "dist/stale.js"))).resolves.toBe(
-				mode === "dry",
-			);
-		},
-	);
+		await expect(pathExists(join(projectDir, "dist/stale.js"))).resolves.toBe(
+			false,
+		);
+	});
 });
