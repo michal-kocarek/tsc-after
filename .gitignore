@@ -1,6 +1,6 @@
 /.idea
 /.junie
-/.tmp
+/tmp
 /coverage
 /dist
 /node_modules

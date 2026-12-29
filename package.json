@@ -42,7 +42,7 @@
 	],
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json && node src/cli.ts -p tsconfig.build.json",
-		"clean": "rm -rf .tmp dist coverage",
+		"clean": "rm -rf tmp dist coverage",
 		"dev": "node src/cli.ts",
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",
