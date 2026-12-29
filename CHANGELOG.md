@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.0.0](https://github.com/michal-kocarek/tsc-after/compare/v1.0.2...v2.0.0) (2026-12-29)
+
+### ⚠ BREAKING CHANGES
+
+* support stable TypeScript 7.1 ([#47](https://github.com/michal-kocarek/tsc-after/issues/47))
+
+### Features
+
+* add `--watch` feature ([#56](https://github.com/michal-kocarek/tsc-after/issues/56)) ([47adb4c](https://github.com/michal-kocarek/tsc-after/commit/47adb4cea10209c29f87885d6cab9ece01e6ce51))
+* support copying directory contents with `--copy` ([#45](https://github.com/michal-kocarek/tsc-after/issues/45)) ([094e793](https://github.com/michal-kocarek/tsc-after/commit/094e79354e9dfc02f05ffae262a4a065763383c0))
+* support stable TypeScript 7.1 ([#47](https://github.com/michal-kocarek/tsc-after/issues/47)) ([62ea482](https://github.com/michal-kocarek/tsc-after/commit/62ea4820bba1e46e00b223b61e83dcd97f2dc87f))
+
+### Bug Fixes
+
+* refuse unsafe cleanup roots ([#65](https://github.com/michal-kocarek/tsc-after/issues/65)) ([005fa7c](https://github.com/michal-kocarek/tsc-after/commit/005fa7c00d46fe027bd0cff91e63813de9cb9ec4))
+
 ## [1.0.2](https://github.com/michal-kocarek/tsc-after/compare/v1.0.1...v1.0.2) (2026-12-17)
 
 ### Bug Fixes
