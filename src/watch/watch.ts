@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { UserError } from "../common/errors.ts";
+import { isNodeErrorOf, UserError } from "../common/errors.ts";
 import {
 	escapeControlCharacters,
 	isPathInside,
@@ -272,6 +272,18 @@ function inventoriesEqual(a: Inventory, b: Inventory): boolean {
 	return true;
 }
 
+function isDirectoryIfExists(dirPath: string): boolean {
+	try {
+		return lstatIfExists(dirPath)?.isDirectory() === true;
+	} catch (error) {
+		if (isNodeErrorOf(error, Error, "ELOOP")) {
+			// Watch an accessible ancestor so replacing the loop can trigger another cycle.
+			return false;
+		}
+		throw error;
+	}
+}
+
 function readDirEntries(dirPath: string): fs.Dirent[] {
 	try {
 		return fs.readdirSync(dirPath, { withFileTypes: true });
@@ -287,10 +299,18 @@ function refusingRecursiveWatch(dirPath: string, reason: string): UserError {
 	);
 }
 
-/** Maps a path to the nearest existing directory; recursion survives only for an existing directory. */
 function resolveConfigTargets(configFilePath: string): WatchTarget[] {
 	const targets = [resolveExistingTarget(path.dirname(configFilePath), false)];
-	if (lstatIfExists(configFilePath)?.isSymbolicLink() === true) {
+	let isSymbolicLink = false;
+	try {
+		isSymbolicLink = lstatIfExists(configFilePath)?.isSymbolicLink() === true;
+	} catch (error) {
+		if (!isNodeErrorOf(error, Error, "ELOOP")) {
+			throw error;
+		}
+		// A looped config path has no additional real-path target to watch.
+	}
+	if (isSymbolicLink) {
 		try {
 			targets.push(
 				resolveExistingTarget(path.dirname(realpath(configFilePath)), false),
@@ -303,7 +323,7 @@ function resolveConfigTargets(configFilePath: string): WatchTarget[] {
 }
 
 function resolveCopySourceTarget(copySourcePath: string): WatchTarget {
-	return lstatIfExists(copySourcePath)?.isDirectory() === true
+	return isDirectoryIfExists(copySourcePath)
 		? { path: copySourcePath, recursive: true }
 		: resolveExistingTarget(copySourcePath, false);
 }
@@ -312,15 +332,12 @@ function resolveExistingTarget(
 	targetPath: string,
 	recursive: boolean,
 ): WatchTarget {
-	if (lstatIfExists(targetPath)?.isDirectory() === true) {
+	if (isDirectoryIfExists(targetPath)) {
 		return { path: targetPath, recursive };
 	}
 
 	let dirPath = path.dirname(targetPath);
-	while (
-		lstatIfExists(dirPath)?.isDirectory() !== true &&
-		path.dirname(dirPath) !== dirPath
-	) {
+	while (!isDirectoryIfExists(dirPath) && path.dirname(dirPath) !== dirPath) {
 		dirPath = path.dirname(dirPath);
 	}
 	return { path: dirPath, recursive: false };

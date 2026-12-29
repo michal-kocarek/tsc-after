@@ -5,6 +5,7 @@ import {
 	readFile,
 	rename,
 	rm,
+	symlink,
 	unlink,
 	utimes,
 	writeFile,
@@ -252,6 +253,37 @@ describe("watch", { tags: ["extended"] }, () => {
 		},
 	);
 
+	it.skipIf(isWatchUnsupported || process.platform === "win32")(
+		"recovers when the project config path contains a symbolic-link loop",
+		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
+		async ({ expect, onTestFinished, task }) => {
+			const projectDir = await createProject(task);
+			const loopPath = join(projectDir, "loop");
+			await symlink("loop", loopPath, "dir");
+			const watch = startTscAfter(
+				["--watch", "--verbose", "--project", "loop/tsconfig.json"],
+				{ cwd: projectDir, onTestFinished },
+			);
+			const failure = await watch.waitForLine(/^error: /v);
+
+			expect(watch.hasExited).toBe(false);
+
+			await unlink(loopPath);
+			await writeJson(projectDir, "loop/tsconfig.json", {
+				compilerOptions: {
+					...ISOLATED_COMPILER_OPTIONS,
+					outDir: "../dist",
+					rootDir: "../src",
+				},
+				include: ["../src"],
+			});
+
+			await watch.waitForLine(READY_LINE, { fromIndex: failure.index + 1 });
+
+			expect(watch.hasExited).toBe(false);
+		},
+	);
+
 	it.skipIf(isWatchUnsupported)(
 		"recovers when a missing copy source is created",
 		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
@@ -294,6 +326,41 @@ describe("watch", { tags: ["extended"] }, () => {
 				),
 			).resolves.toBe('{"value":1}');
 			expect(nestedFailure.index).toBeGreaterThan(publicFailure.index);
+			expect(watch.hasExited).toBe(false);
+		},
+	);
+
+	it.skipIf(isWatchUnsupported || process.platform === "win32")(
+		"recovers after a copy source path becomes a symbolic-link loop",
+		{ timeout: EXTENDED_E2E_TIMEOUT_MS },
+		async ({ expect, onTestFinished, task }) => {
+			const projectDir = await createProject(task);
+			await writeConfig(projectDir);
+			const watch = startTscAfter(
+				["--watch", "--verbose", "--copy", "loop/file:assets/file"],
+				{ cwd: projectDir, onTestFinished },
+			);
+			const initialFailure = await watch.waitForLine(
+				/^error: Refusing to copy 'loop\/file': it does not exist\.$/v,
+			);
+
+			const loopPath = join(projectDir, "loop");
+			await symlink("loop", loopPath, "dir");
+			const loopFailure = await watch.waitForLine(
+				/^error: Refusing to copy 'loop\/file': its path contains a symbolic-link loop\.$/v,
+				{ fromIndex: initialFailure.index + 1 },
+			);
+
+			expect(loopFailure.index).toBeGreaterThan(initialFailure.index);
+			expect(watch.hasExited).toBe(false);
+
+			await unlink(loopPath);
+			await mkdir(loopPath);
+			await writeFile(join(loopPath, "file"), '{"value":1}');
+
+			await expect(
+				waitForContent(join(projectDir, "dist/assets/file"), '{"value":1}'),
+			).resolves.toBe('{"value":1}');
 			expect(watch.hasExited).toBe(false);
 		},
 	);

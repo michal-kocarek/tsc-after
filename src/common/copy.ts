@@ -4,7 +4,7 @@ import path from "node:path";
 import type { CleanupRoot } from "./cleanup.ts";
 import type { Project } from "./project.ts";
 
-import { assertUnreachable, UserError } from "./errors.ts";
+import { assertUnreachable, isNodeErrorOf, UserError } from "./errors.ts";
 import {
 	classifyDirEntry,
 	displayPath,
@@ -415,7 +415,19 @@ function validateSource(
 		);
 	}
 
-	const sourceStat = lstatIfExists(sourcePath);
+	let sourceStat: fs.Stats | undefined;
+	try {
+		sourceStat = lstatIfExists(sourcePath);
+	} catch (error) {
+		if (isNodeErrorOf(error, Error, "ELOOP")) {
+			// A loop is not a missing source; refuse it without hiding other filesystem errors.
+			throw refusingCopySource(
+				sourceDisplayPath,
+				"its path contains a symbolic-link loop",
+			);
+		}
+		throw error;
+	}
 	if (sourceStat === undefined) {
 		throw refusingCopySource(sourceDisplayPath, "it does not exist");
 	}

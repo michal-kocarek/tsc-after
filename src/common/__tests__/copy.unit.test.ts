@@ -451,6 +451,24 @@ describe(planCopyWithRoots, () => {
 		);
 	});
 
+	it.skipIf(process.platform === "win32")(
+		"refuses a source whose path contains a symbolic-link loop",
+		({ expect, onTestFinished }) => {
+			const projectDir = createTempDir(onTestFinished);
+			fs.symlinkSync("loop", path.join(projectDir, "loop"), "dir");
+
+			expect(() =>
+				planCopy(
+					[copyEntry("loop/file", "assets/file")],
+					createProject(projectDir),
+					projectDir,
+				),
+			).toThrow(
+				"Refusing to copy 'loop/file': its path contains a symbolic-link loop.",
+			);
+		},
+	);
+
 	it("refuses sources outside the current working directory", ({
 		expect,
 		onTestFinished,

@@ -11,6 +11,7 @@ import {
 	WATCH_CONFIRM_DELAY_MS,
 	WATCH_MTIME_MARGIN_MS,
 } from "../common/constants.ts";
+import { isNodeErrorOf } from "../common/errors.ts";
 import { lstatIfExists, normalizePathForComparison } from "../common/paths.ts";
 import {
 	getOutputDirPaths,
@@ -109,7 +110,20 @@ export class WatchRemovalSafety {
 
 		if (verdict.type === "removeFile") {
 			for (const candidatePath of getCandidates(verdict.path)) {
-				const candidateStat = lstatIfExists(candidatePath);
+				let candidateStat: fs.Stats | undefined;
+				try {
+					candidateStat = lstatIfExists(candidatePath);
+				} catch (error) {
+					if (!isNodeErrorOf(error, Error, "ELOOP")) {
+						throw error;
+					}
+					// An inaccessible candidate cannot prove the source is unchanged; retry safely.
+					entry.firstPlannedAt = cycleStartedAt;
+					return {
+						reason: "source file changed",
+						retryAt: cycleStartedAt + WATCH_CONFIRM_DELAY_MS,
+					};
+				}
 				if (
 					candidateStat !== undefined &&
 					candidateStat.ctimeMs >= entry.firstPlannedAt - WATCH_MTIME_MARGIN_MS
