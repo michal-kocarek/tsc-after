@@ -90,7 +90,7 @@ jobs:
         name: Select matrix entries
         env:
           EVENT_NAME: ${{ github.event_name }}
-        run: node scripts/select-ci-matrix.js "$EVENT_NAME"
+        run: node scripts/select-ci-matrix.js "$EVENT_NAME" < .github/ci-matrix.json5 >> "$GITHUB_OUTPUT"
 
   # TypeScript tests its own Node.js compatibility upstream, so test our adapters
   # at the important edges rather than the full cross product. TypeScript 4.2–6.x

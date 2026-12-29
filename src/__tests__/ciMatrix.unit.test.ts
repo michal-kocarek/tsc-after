@@ -2,33 +2,27 @@ import type { SpawnSyncReturns } from "node:child_process";
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "vitest";
 
 const selectorPath = fileURLToPath(
 	new URL("../../scripts/select-ci-matrix.js", import.meta.url),
 );
+const matrixJson5 = fs.readFileSync(
+	new URL("../../.github/ci-matrix.json5", import.meta.url),
+	"utf8",
+);
 
 describe("select-ci-matrix CLI", () => {
-	it("should select the PR matrix and write GitHub output", ({
-		expect,
-		onTestFinished,
-	}) => {
-		const tempDir = createTempDir(onTestFinished);
-		const outputPath = path.join(tempDir, "github-output");
-		const result = runSelector("pull_request", outputPath);
+	it("should select the PR matrix", ({ expect }) => {
+		const result = runSelector("pull_request", matrixJson5);
 
 		expect(result.status).toBe(0);
-
-		const output = fs.readFileSync(outputPath, "utf8");
-
-		expect(result.stdout).toContain(
+		expect(result.stderr).toContain(
 			"Selected 5 test matrix entries for pull_request.",
 		);
-		expect(output.startsWith("matrix=")).toBe(true);
-		expect(JSON.parse(output.slice("matrix=".length))).toStrictEqual({
+		expect(result.stdout.startsWith("matrix=")).toBe(true);
+		expect(JSON.parse(result.stdout.slice("matrix=".length))).toStrictEqual({
 			include: [
 				{ os: "linux" },
 				{ os: "windows" },
@@ -39,23 +33,15 @@ describe("select-ci-matrix CLI", () => {
 		});
 	});
 
-	it("should select the full matrix for non-PR events", ({
-		expect,
-		onTestFinished,
-	}) => {
-		const tempDir = createTempDir(onTestFinished);
-		const outputPath = path.join(tempDir, "github-output");
-		const result = runSelector("push", outputPath);
+	it("should select the full matrix for non-PR events", ({ expect }) => {
+		const result = runSelector("push", matrixJson5);
 
 		expect(result.status).toBe(0);
-
-		const output = fs.readFileSync(outputPath, "utf8");
-
-		expect(result.stdout).toContain(
+		expect(result.stderr).toContain(
 			"Selected 15 test matrix entries for push.",
 		);
-		expect(output.startsWith("matrix=")).toBe(true);
-		expect(JSON.parse(output.slice("matrix=".length))).toStrictEqual({
+		expect(result.stdout.startsWith("matrix=")).toBe(true);
+		expect(JSON.parse(result.stdout.slice("matrix=".length))).toStrictEqual({
 			include: [
 				{ os: "linux" },
 				{ os: "windows" },
@@ -110,47 +96,23 @@ describe("select-ci-matrix CLI", () => {
 		},
 	])(
 		"should reject $name",
-		({ errorMessage, eventName, matrix }, { expect, onTestFinished }) => {
-			const tempDir = createTempDir(onTestFinished);
-			const matrixPath = path.join(tempDir, "ci-matrix.json5");
-			const outputPath = path.join(tempDir, "github-output");
-			fs.writeFileSync(matrixPath, matrix);
-
-			const result = runSelector(eventName, outputPath, matrixPath);
+		({ errorMessage, eventName, matrix }, { expect }) => {
+			const result = runSelector(eventName, matrix);
 
 			expect(result.status).not.toBe(0);
-
 			expect(result.stderr).toContain(errorMessage);
-
-			expect(fs.existsSync(outputPath)).toBe(false);
+			expect(result.stdout).toBe("");
 		},
 	);
 });
 
-function createTempDir(onTestFinished: (cleanup: () => void) => void): string {
-	const tempDir = fs.mkdtempSync(
-		path.join(os.tmpdir(), "tsc-after-ci-matrix-"),
-	);
-	onTestFinished(() => {
-		fs.rmSync(tempDir, { force: true, recursive: true });
-	});
-	return tempDir;
-}
-
 function runSelector(
 	eventName: string,
-	outputPath: string,
-	matrixPath?: string,
+	matrixInput: string,
 ): SpawnSyncReturns<string> {
-	const args = [selectorPath, eventName];
-	if (matrixPath !== undefined) {
-		args.push(matrixPath);
-	}
-
-	return spawnSync(process.execPath, args, {
+	return spawnSync(process.execPath, [selectorPath, eventName], {
 		encoding: "utf8",
-		// eslint-disable-next-line n/no-process-env -- Preserve the test environment for the selector subprocess.
-		env: { ...process.env, GITHUB_OUTPUT: outputPath },
+		input: matrixInput,
 		timeout: 10_000,
 	});
 }

@@ -1,9 +1,7 @@
 import JSON5 from "json5";
 import fs from "node:fs";
-import { fileURLToPath } from "node:url";
 
-const [eventName, matrixPathArgument, ...extraArguments] =
-	process.argv.slice(2);
+const [eventName, ...extraArguments] = process.argv.slice(2);
 
 try {
 	if (
@@ -11,17 +9,12 @@ try {
 		eventName === "" ||
 		extraArguments.length > 0
 	) {
-		throw new Error(
-			"Usage: node scripts/select-ci-matrix.js <event-name> [matrix-file]",
-		);
+		throw new Error("Usage: node scripts/select-ci-matrix.js <event-name>");
 	}
 
-	const matrixPath =
-		matrixPathArgument ??
-		fileURLToPath(new URL("../.github/ci-matrix.json5", import.meta.url));
 	let matrix;
 	try {
-		matrix = JSON5.parse(fs.readFileSync(matrixPath, "utf8"));
+		matrix = JSON5.parse(fs.readFileSync(0, "utf8"));
 	} catch (error) {
 		throw new Error(
 			`Invalid JSON5 in .github/ci-matrix.json5: ${error instanceof Error ? error.message : String(error)}`,
@@ -50,15 +43,10 @@ try {
 		);
 	}
 
-	const outputPath = process.env.GITHUB_OUTPUT;
-	if (outputPath === undefined || outputPath === "") {
-		throw new Error("GITHUB_OUTPUT is required.");
-	}
-
-	fs.appendFileSync(outputPath, `matrix=${JSON.stringify({ include })}\n`);
-	console.log(
-		`Selected ${include.length} test matrix entries for ${eventName}.`,
+	process.stderr.write(
+		`Selected ${include.length} test matrix entries for ${eventName}.\n`,
 	);
+	process.stdout.write(`matrix=${JSON.stringify({ include })}\n`);
 } catch (error) {
 	console.error(error instanceof Error ? error.message : String(error));
 	process.exitCode = 1;

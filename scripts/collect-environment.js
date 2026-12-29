@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -49,15 +48,10 @@ function isCaseInsensitive(dirPath) {
 const cpus = os.cpus();
 const tscAfterNodeExecutable =
 	process.env.TSC_AFTER_NODE_EXECUTABLE || process.execPath;
-let tscAfterNodeVersion;
-try {
-	tscAfterNodeVersion = execFileSync(tscAfterNodeExecutable, ["--version"], {
-		encoding: "utf8",
-		timeout: 10_000,
-	}).trim();
-} catch (error) {
-	tscAfterNodeVersion = { error: error.message };
-}
+const expectedNodeVersion = process.env.TSC_AFTER_EXPECTED_NODE_VERSION;
+const tscAfterNodeVersion = expectedNodeVersion
+	? `v${expectedNodeVersion}`
+	: process.version;
 
 let installedTypeScriptVersion;
 try {
