@@ -158,6 +158,18 @@ describe(resolveCleanupRoots, () => {
 			`Refusing to clean outDir '${path.join("file", "dist")}': 'file' is not a directory.`,
 		);
 	});
+
+	it("refuses a non-directory cleanup root", ({ expect, onTestFinished }) => {
+		const projectDir = createTempDir(onTestFinished);
+		fs.writeFileSync(path.join(projectDir, "dist"), "not a directory");
+
+		expect(() =>
+			resolveCleanupRoots(
+				createProject(projectDir, { outDir: "dist" }),
+				projectDir,
+			),
+		).toThrow("Refusing to clean outDir 'dist': 'dist' is not a directory.");
+	});
 });
 
 describe(createCleanupPlan, () => {
@@ -527,7 +539,9 @@ describe(applyCleanup, () => {
 			[],
 		);
 
-		expect(applyCleanup(plan, { dry: false })).toStrictEqual(plan);
+		expect(applyCleanup(plan, { dry: false, watch: undefined })).toStrictEqual(
+			plan,
+		);
 		expect(fs.existsSync(declarationDir)).toBe(false);
 	});
 
@@ -545,7 +559,9 @@ describe(applyCleanup, () => {
 			[],
 		);
 
-		expect(applyCleanup(plan, { dry: false })).toStrictEqual(plan);
+		expect(applyCleanup(plan, { dry: false, watch: undefined })).toStrictEqual(
+			plan,
+		);
 		expect(fs.existsSync(destinationPath)).toBe(false);
 	});
 
@@ -560,7 +576,9 @@ describe(applyCleanup, () => {
 			[],
 		);
 
-		expect(applyCleanup(plan, { dry: true })).toStrictEqual(plan);
+		expect(applyCleanup(plan, { dry: true, watch: undefined })).toStrictEqual(
+			plan,
+		);
 		expect(fs.existsSync(staleFilePath)).toBe(true);
 	});
 
@@ -590,7 +608,7 @@ describe(applyCleanup, () => {
 				originalRmdirSync(dirPath);
 			});
 
-		expect(applyCleanup(plan, { dry: false })).toStrictEqual([
+		expect(applyCleanup(plan, { dry: false, watch: undefined })).toStrictEqual([
 			{
 				root: outDirRoot(projectDir, "dist"),
 				verdicts: [

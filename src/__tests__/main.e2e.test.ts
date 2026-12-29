@@ -2,7 +2,7 @@ import ts from "typescript";
 import { describe, it } from "vitest";
 
 import packageJson from "../../package.json" with { type: "json" };
-import { runTsc, runTscAfter } from "./project.ts";
+import { runTsc, runTscAfter } from "./cli.ts";
 
 // Sanity check as this needs full build
 try {
@@ -84,11 +84,15 @@ describe("tsc-after", () => {
 		expect(result.stdout).toBe("");
 	});
 
-	it("should keep --watch unsupported", async ({ expect }) => {
-		const result = await runTscAfter(["--watch"], { allowFailure: true });
+	it("should reject --watch with --dry", async ({ expect }) => {
+		const result = await runTscAfter(["--watch", "--dry"], {
+			allowFailure: true,
+		});
 
 		expect(result.exitCode).toBe(2);
-		expect(result.stderr).toBe("error: Unknown option '--watch'.");
+		expect(result.stderr).toBe(
+			"error: Option '--watch' cannot be specified with option '--dry'.",
+		);
 		expect(result.stdout).toBe("");
 	});
 

@@ -98,12 +98,27 @@ export default defineConfig(
 		},
 		name: "All source code",
 		rules: {
+			"@eslint-community/eslint-comments/no-use": [
+				"error",
+				{
+					allow: [
+						"eslint-disable-next-line",
+						"eslint-disable",
+						"eslint-enable",
+					],
+				},
+			],
+			"@eslint-community/eslint-comments/require-description": "error",
 			"@typescript-eslint/consistent-type-assertions": [
 				"error",
 				{ assertionStyle: "never" },
 			],
 			"@typescript-eslint/consistent-type-imports": "error",
 			"@typescript-eslint/default-param-last": "error",
+			"@typescript-eslint/no-floating-promises": [
+				"error",
+				{ ignoreVoid: false },
+			],
 			"@typescript-eslint/strict-boolean-expressions": "error",
 			"@typescript-eslint/switch-exhaustiveness-check": "error",
 			eqeqeq: "error",
@@ -126,12 +141,21 @@ export default defineConfig(
 			"n/no-sync": "off",
 			"no-console": "error",
 			"no-else-return": "error",
+			"no-restricted-globals": [
+				"error",
+				{
+					checkGlobalObject: true,
+					globalObjects: ["global"],
+					globals: ["Reflect"],
+				},
+			],
 			"no-restricted-syntax": ["error", ...SWITCH_RESTRICTIONS],
 			"no-shadow": "error",
 			"no-useless-rename": "error",
 			"object-shorthand": "error",
 			"one-var": ["error", "never"],
 			"operator-assignment": "error",
+			"perfectionist/sort-classes": ["error", { partitionByNewLine: true }],
 		},
 		settings: {
 			"import-x/resolver-next": [createTypeScriptImportResolver()],
@@ -218,6 +242,25 @@ export default defineConfig(
 							name: "vitest",
 						},
 					],
+				},
+			],
+			"no-restricted-properties": [
+				"error",
+				{
+					message: "Vitest automatically restores spies before each test.",
+					property: "mockRestore",
+				},
+				{
+					message: "Vitest automatically restores spies before each test.",
+					property: "restoreAllMocks",
+				},
+				{
+					message: "Vitest automatically restores environment variables.",
+					property: "unstubAllEnvs",
+				},
+				{
+					message: "Vitest automatically restores globals.",
+					property: "unstubAllGlobals",
 				},
 			],
 			"vitest/max-expects": ["warn", { max: 10 }],

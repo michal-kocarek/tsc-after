@@ -186,6 +186,7 @@ Ideas for the [vNext milestone](https://github.com/michal-kocarek/tsc-after/mile
   Depends on exposing the effective `rootDir` from the compiler adapters, which relates to [#2](https://github.com/michal-kocarek/tsc-after/issues/2).
 - **Globs:** `include`-style wildcards (`*`, `?`, `**/`) mapped through `rootDir`.
   Open points: whether a pattern that matches nothing is an error, and whether to write a small matcher or add a dependency (Node.js 16 has no built-in `fs.glob`).
+  Keep the dependency surface minimal; prefer a small matcher while it remains reliable and simpler to maintain.
 - **Directories:** copying a directory recursively, with rules for symbolic links and exclusions.
 - **Copy exclusions:** named so they don't clash with the planned cleanup `--exclude`.
 - **Configuration file** for longer lists and globs, where paths are resolved from the file that declares them:

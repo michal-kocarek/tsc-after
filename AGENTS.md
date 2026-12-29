@@ -6,9 +6,7 @@
 
 ## Code layout
 
-- `src/entrypoints/`: command-line entrypoints.
-- `src/tasks/`: main actions an entrypoint runs (`mainAction`, `help`, `version`).
-- `src/common/`: shared helpers and everything else.
+- For code placement and dependency ownership, follow the [code ownership map](.github/DEVELOPMENT.md#code-ownership).
 
 ## Code style
 
@@ -43,8 +41,12 @@
 `README.md` documents only _deviations_: what `tsc-after` refuses, doesn't support yet, or does beyond `tsc`.
 
 - Before writing about a behavior, ask whether `tsc` already behaves that way (output layout without `rootDir`, option prerequisites like `declarationDir` needing `declaration`, `noEmitOnError`, module resolution, TypeScript's own runtime requirements); if it does, it's no deviation, so leave it to TypeScript's docs.
-- Write each deviation once, in one short line, in the section it belongs to; link its open issue on that line.
+- Order Usage as a path from the first preview to advanced setups: one goal per heading, each with one example.
+- Write each deviation once, in one short line: refusals under Safety in Usage, everything else in the bold **Limitations** paragraph that ends Options.
+  Keep issue references in GitHub and `docs/`, so the README stays free of them.
 - Write for the common case (80/20): summarize what most users hit, and keep exact bounds and edge cases in [`DEVELOPMENT.md`](.github/DEVELOPMENT.md); rarer needs arrive as issues.
+- Keep Requirements readable at a glance, as most users run recent versions: one plain line each for TypeScript and Node.js, plus the link to the exact ranges.
+  Its rounding is deliberate: when support changes, update only the versions already shown, and record gaps, semver ranges, and per-version combinations in [`DEVELOPMENT.md`](.github/DEVELOPMENT.md#testing).
 - A delivered feature removes or narrows a deviation; it adds one only when it introduces a new refusal.
 
 ## Agent documentation
@@ -71,19 +73,24 @@ Before naming something new, check for an existing term in `pnpm typecheck --hel
 - Run package scripts as `pnpm <script>`.
 - Before finishing, fix the files you changed: run `pnpm format:files <files>`, then `pnpm lint --fix <files>`, review the diff, and resolve any remaining ESLint errors.
   `pnpm format` and `pnpm lint --fix` apply to the whole repository.
-- Pre-commit checks spelling in staged files; run `pnpm lint:spelling` for the full repository or whenever useful, and add project-specific words to `cspell.json`.
+- Pre-commit checks spelling in staged files; run `pnpm lint:spelling` for the full repository or whenever useful, and add project-specific words to `cspell.json` rather than inline spelling ignores.
 - Try to write Markdown with one sentence per line; `prettier-plugin-sentences-per-line` reformats it anyway.
 - Run knip only through `pnpm lint:knip`; running it directly crashes.
 
 ## Testing
 
+- Prefer targeted local tests; the full suite takes several minutes, so consider relying on CI unless the change warrants a full local run.
 - For development or testing workflow details, consult [`.github/DEVELOPMENT.md`](.github/DEVELOPMENT.md).
+- For a single Vitest test, follow the [targeted test command examples](.github/DEVELOPMENT.md#running-one-test).
 - For CI failure triage, follow [Diagnosing CI failures](.github/DEVELOPMENT.md#diagnosing-ci-failures).
 - Run `pnpm typecheck` when validating code changes; `pnpm build` uses tsdown and does not typecheck.
 - Tests use Vitest and live in `__tests__` next to the code: `*.unit.test.ts` for unit tests, `*.e2e.test.ts` for end-to-end tests.
+- Call test operators such as `describe` and `it` directly, without aliases or wrappers, so IDE and Vitest test discovery work.
+- For test promise handling, follow [the testing guidance](.github/DEVELOPMENT.md#testing).
 - Specify test timeouts using Vitest's options object: `it(name, { timeout }, fn)`.
 - When running or writing E2E tests, including work outside `src/__tests__/`, follow [`src/__tests__/AGENTS.md`](src/__tests__/AGENTS.md).
 - Use `expect` from the test context (`it("...", ({ expect }) => { ... })`), not the global one.
+  Parametrize with `it.for`, which passes the test context.
 - In unit tests, root-level `describe(fn, ...)` blocks test the module's exported functions, one block per function (pass the function itself, not its name as a string).
 - Avoid excessive mocking; prefer testing real behavior.
   Mock only at the boundaries (e.g. `console.*`, filesystem, process), not the project's own modules.
@@ -92,6 +99,8 @@ Before naming something new, check for an existing term in `pnpm typecheck --hel
 - Tests fail on any console output (`console-fail-test`).
   To test printed output, spy on the console method and capture it: `using log = vi.spyOn(console, "log").mockReturnValue();`.
 - Test files are isolated (own modules and globals); tests within a file run concurrently (`sequence.concurrent`).
+  Use `describe(name, { concurrent: false }, …)` for tests using state or APIs that are not safe to overlap, including shared mutable state, process-wide state or environment, fake timers, or mocks/spies vulnerable to resets or restoration.
+  Keep the opt-out even when the block currently has only one test.
 - Keep spies on shared APIs synchronous: an `await` while installed can expose the mock to concurrent tests or let another test restore it.
   Put asynchronous spy tests in a separate file with sequential tests.
 - Keep platform-specific scenarios in separate tests using `it.skipIf`; keep platform-independent checks runnable everywhere.

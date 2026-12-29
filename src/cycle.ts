@@ -1,16 +1,19 @@
+import type { Project } from "./common/project.ts";
+
 import {
 	applyCleanup,
 	type CleanupPlan,
 	type CleanupRoot,
 	planCleanup,
 	resolveCleanupRoots,
-} from "../common/cleanup.ts";
-import { binName } from "../common/constants.ts";
-import { applyCopy, type CopyPlan, planCopy } from "../common/copy.ts";
-import { assertUnreachable } from "../common/errors.ts";
-import { displayPath, realpath } from "../common/paths.ts";
-import { loadProject } from "../common/project.ts";
-import { type ParsedCliArgs, print, styleText } from "../common/util.ts";
+	type WatchCleanupOptions,
+} from "./common/cleanup.ts";
+import { binName } from "./common/constants.ts";
+import { applyCopy, type CopyPlan, planCopy } from "./common/copy.ts";
+import { assertUnreachable } from "./common/errors.ts";
+import { formatCount } from "./common/format.ts";
+import { displayPath } from "./common/paths.ts";
+import { type ParsedCliArgs, print, styleText } from "./common/util.ts";
 
 const verbs = {
 	dry: {
@@ -21,11 +24,41 @@ const verbs = {
 	past: { copy: "Copied", remove: "Removed", removeAfterCopy: "removed" },
 } as const;
 
-export async function mainAction(args: ParsedCliArgs): Promise<void> {
-	const cwd = realpath(process.cwd());
-	const project = await loadProject(args.values.project, cwd);
-	print(`Using tsconfig: ${displayPath(cwd, project.configFilePath)}`);
+/** What one cycle intends to do; produced without changing anything. */
+export interface CyclePlan {
+	cleanupPlan: CleanupPlan;
+	copyPlan: CopyPlan;
+	roots: readonly CleanupRoot[];
+}
 
+/** What one cycle did, or would do with `--dry`. */
+export interface ApplyCycleOptions {
+	dry: boolean;
+	noClean: boolean;
+	watch: undefined | WatchCleanupOptions;
+}
+
+export interface CycleResult {
+	cleanupResults: CleanupPlan;
+	copyPlan: CopyPlan;
+	roots: readonly CleanupRoot[];
+}
+
+export interface ReportCycleOptions {
+	dry: boolean;
+	hasCopyEntries: boolean;
+	noClean: boolean;
+	/** Prints summary lines; verbose detail lines are always printed plain. */
+	printSummary: (message: string) => void;
+	verbose: boolean;
+}
+
+/** Plans copying and cleanup without changing anything. */
+export function planCycle(
+	args: Pick<ParsedCliArgs, "copyEntries">,
+	project: Project,
+	cwd: string,
+): CyclePlan {
 	const roots = resolveCleanupRoots(project, cwd);
 	const copyPlan = planCopy(args.copyEntries, project, roots, cwd);
 	const cleanupPlan = planCleanup(
@@ -33,23 +66,36 @@ export async function mainAction(args: ParsedCliArgs): Promise<void> {
 		roots,
 		copyPlan.map(({ destinationPath }) => destinationPath),
 	);
-	const { dry, verbose } = args.values;
-	const cleanupResults = args.values.noClean
+
+	return { cleanupPlan, copyPlan, roots };
+}
+
+/** Applies cleanup, then copying, synchronously. */
+export function applyCycle(
+	{ cleanupPlan, copyPlan, roots }: CyclePlan,
+	{ dry, noClean, watch }: ApplyCycleOptions,
+): CycleResult {
+	const cleanupResults = noClean
 		? []
-		: applyCleanup(cleanupPlan, { dry });
+		: applyCleanup(cleanupPlan, { dry, watch });
 	applyCopy(copyPlan, { dry });
 
+	return { cleanupResults, copyPlan, roots };
+}
+
+export function reportCycle(
+	{ cleanupResults, copyPlan, roots }: CycleResult,
+	cwd: string,
+	{ dry, hasCopyEntries, noClean, printSummary, verbose }: ReportCycleOptions,
+): void {
 	reportCleanupVerdicts(cleanupResults, cwd, { dry, verbose });
 	reportCopyVerdicts(copyPlan, cwd, { dry, verbose });
 	reportSummaries(roots, cleanupResults, copyPlan, {
 		dry,
-		hasCopyEntries: args.copyEntries.length > 0,
-		noClean: args.values.noClean,
+		hasCopyEntries,
+		noClean,
+		printSummary,
 	});
-}
-
-function formatCount(count: number, singular: string, plural: string): string {
-	return `${count.toFixed()} ${count === 1 ? singular : plural}`;
 }
 
 function getNothingToDoLabel(
@@ -77,6 +123,12 @@ function reportCleanupVerdicts(
 			const verdictPath = displayPath(cwd, verdict.path);
 
 			switch (verdict.type) {
+				case "heldBack":
+				case "skipped":
+					if (verbose) {
+						print(`Skipped (${verdict.reason}): ${verdictPath}`);
+					}
+					break;
 				case "removeDir":
 					if (dry || verbose) {
 						print(`${removeVerb} empty directory: ${verdictPath}`);
@@ -85,11 +137,6 @@ function reportCleanupVerdicts(
 				case "removeFile":
 					if (dry || verbose) {
 						print(`${removeVerb} file: ${verdictPath}`);
-					}
-					break;
-				case "skipped":
-					if (verbose) {
-						print(`Skipped (${verdict.reason}): ${verdictPath}`);
 					}
 					break;
 				default:
@@ -128,7 +175,11 @@ function reportSummaries(
 		dry,
 		hasCopyEntries,
 		noClean,
-	}: { dry: boolean; hasCopyEntries: boolean; noClean: boolean },
+		printSummary,
+	}: Pick<
+		ReportCycleOptions,
+		"dry" | "hasCopyEntries" | "noClean" | "printSummary"
+	>,
 ): void {
 	const actionVerbs = verbs[dry ? "dry" : "past"];
 	const cleanupResultsByRoot = new Map(
@@ -151,18 +202,23 @@ function reportSummaries(
 		const dirCount = verdicts.filter(({ type }) => type === "removeDir").length;
 		const removeParts: string[] = [];
 		if (fileCount > 0) {
-			removeParts.push(formatCount(fileCount, "file", "files"));
+			removeParts.push(
+				formatCount(fileCount, { plural: "files", singular: "file" }),
+			);
 		}
 		if (dirCount > 0) {
 			removeParts.push(
-				formatCount(dirCount, "empty directory", "empty directories"),
+				formatCount(dirCount, {
+					plural: "empty directories",
+					singular: "empty directory",
+				}),
 			);
 		}
 
 		const actionParts: string[] = [];
 		if (copyCount > 0) {
 			actionParts.push(
-				`${actionVerbs.copy} ${formatCount(copyCount, "file", "files")}`,
+				`${actionVerbs.copy} ${formatCount(copyCount, { plural: "files", singular: "file" })}`,
 			);
 		}
 		if (!noClean && removeParts.length > 0) {
@@ -174,7 +230,7 @@ function reportSummaries(
 		if (actionParts.length === 0) {
 			if (dry || roots.length > 1) {
 				const nothingToDo = getNothingToDoLabel(root, noClean, hasCopyEntries);
-				print(
+				printSummary(
 					`${binName}: ${nothingToDo} ${styleText("italic", root.relativePath)}`,
 				);
 			}
@@ -183,7 +239,7 @@ function reportSummaries(
 
 		const preposition =
 			copyCount > 0 && removeParts.length === 0 ? "to" : "from";
-		print(
+		printSummary(
 			`${binName}: ${actionParts.join(" and ")} ${preposition} ${styleText("italic", root.relativePath)}`,
 		);
 	}

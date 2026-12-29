@@ -21,14 +21,18 @@ Runtime compiler work is limited to parsing configuration and building a program
   Incorrect predictions can delete valid outputs; `emittedLayouts.e2e.test.ts` compares cleanup against `tsc --listEmittedFiles` across the supported version matrix.
 - **Refuse rather than guess:** Refuse cleanup with a clear error when output paths cannot be derived reliably.
   This protects files from deletion when a configuration is unsupported; safety and comparison tests check refusals and preserved outputs.
+- **Hold back rather than remove early in watch mode:** Keep an output for a later cycle whenever a removal could race a source file; see [ADR-0001](../docs/adr/0001-watch-cycles-hold-back-rather-than-remove-early.md).
 - **Validate before changing:** Planners (`resolveCleanupRoots`, `planCopy`, `planCleanup`) only read; apply steps (`applyCleanup`, `applyCopy`) run after every planner has succeeded.
   Run root-level checks before per-entry checks.
   A refusal then leaves the file system unchanged and reports the most basic problem first; e2e refusal tests assert an unchanged `readTree`.
 - **Uniform error messages:** Write every error message as full sentences that end with a period, never `!`; `printError` adds the `error: ` prefix.
   Start refusals with `Refusing to <verb>`, then name the subject and the reason, e.g. `Refusing to copy 'src/x.json': it is inside outDir 'dist'.`
   Word invalid-argument errors like `tsc` (e.g. `Option '--noClean' cannot be specified without specifying option '--copy'.`), and pass TypeScript diagnostics through unchanged.
-  Quote paths and values in single quotes, show paths relative to the current working directory with `displayPath`, and build repeated messages with small helpers in the module that throws them.
-- **Uniform summaries:** Start every summary line with `tsc-after:`, and take dry-run and real-run verbs ("Would copy" and "Copied") from the shared `verbs` table in `mainAction.ts`.
+  Quote paths and values in single quotes, and build repeated messages with small helpers in the module that throws them.
+- **Safe output paths:** Use `displayPath` for paths printed to users; it makes paths relative to the current working directory where possible and escapes control characters and line separators to prevent terminal control sequences and misleading log lines.
+  `printError` also escapes control characters in entire error messages.
+- **Uniform summaries:** Start the summary message with `tsc-after:`, and take dry-run and real-run verbs ("Would copy" and "Copied") from the shared `verbs` table in `cycle.ts`.
+  Watch mode prepends a local-time timestamp to status and cycle-summary lines; errors remain on stderr and verbose per-entry lines are not timestamped.
   Check new output text against existing wording before adding it, since example strings in plans or issues are illustrations rather than specifications.
 
 Cleanup removes only regular files and the directories it leaves empty; it skips symbolic links and entries on other devices inside a cleanup root.
@@ -38,6 +42,19 @@ Directory copy planning refuses the symbolic links, entries on other devices, an
 A copy is up to date when its size matches and its modified time differs from the source's by less than 1 ms.
 `applyCopy` preserves source access and modified times with `utimesSync` in seconds; old destinations are recopied once after upgrading, while coarse-time file systems can cause repeated copies.
 
+## Code ownership
+
+[`src/cli.ts`](../src/cli.ts) selects a runnable task from `src/tasks/`; task modules do not call each other.
+The [`run`](../src/tasks/run.ts) and [`watch`](../src/tasks/watch.ts) tasks use [`src/cycle.ts`](../src/cycle.ts) for shared planning, application, and reporting.
+The watch task coordinates watch-specific lifecycle, scheduling, and source-candidate logic in `src/watch/` with the shared cycle.
+`src/common/` holds reusable project, cleanup, copy, path, and utility logic used directly by the tasks and the cycle, so this map is not a rigid dependency stack.
+
+## Watch mode
+
+See [watch mode](../docs/watch.md) for behavior and safety limits, and the linked ADRs for design decisions.
+The watch E2E suite exercises Chokidar and the real CLI; the filesystem `ctime` hold-back test uses real files and controlled plan times.
+Cover `--watch --dry` as an invalid-arguments case (exit code 2).
+
 ## Building
 
 Run `pnpm build` to compile source files from `src/` into `dist/` and clean stale outputs with the source CLI:
@@ -46,13 +63,13 @@ Run `pnpm build` to compile source files from `src/` into `dist/` and clean stal
 pnpm build
 ```
 
-Use TypeScript's watch mode to continuously emit files while you save changes:
+Use the watch script to run TypeScript and `tsc-after` together with `tsconfig.build.json` while you save changes:
 
 ```shell
 pnpm watch
 ```
 
-Watch mode does not clean stale outputs; run `pnpm build` afterward to clean them.
+Cleanup runs independently and on a best-effort basis, so some stale outputs may remain pending.
 
 ## Formatting
 
@@ -98,6 +115,9 @@ Run `pnpm build` before `pnpm lint` and `pnpm lint:package` so they can check th
 ## Testing
 
 [Vitest](https://vitest.dev) is used for tests.
+Vitest resets mock implementations and restores spies before each test, but does not unmock modules.
+Keep asynchronous tests that share mocks or spies sequential; concurrent tests can reset or restore each other's mocks.
+Await small independent test operations sequentially for readability; use `Promise.all` when concurrency materially helps, such as with large collections or resource teardown that must attempt every close.
 Run the unit and end-to-end projects directly with the default Node runtime:
 
 ```shell
@@ -111,30 +131,42 @@ Run both projects in one coverage run to combine unit and end-to-end subprocess 
 pnpm run test --run --coverage
 ```
 
+### Running one test
+
+Pass the test file and a distinctive `-t` name pattern directly after `--run`, without an extra `--` separator.
+Vitest treats `-t` as a regular expression against full test names, so check that the output reports exactly one test.
+
+```shell
+pnpm run test:e2e --run src/__tests__/watch.e2e.test.ts -t 'copies on startup and removes a stale output only after the confirmation delay'
+pnpm run test:unit --run src/common/__tests__/util.unit.test.ts -t 'parses -p as an alias for --project'
+```
+
 The E2E helper runs the TypeScript entrypoint under Vitest's Node runtime so Vitest can map child-process coverage to production source.
 When `TSC_AFTER_NODE_EXECUTABLE` selects another Node executable, the helper runs the built CLI instead; build first, and that subprocess does not contribute source coverage.
+The watch E2E tests use the selected CLI runtime; functional watch tests skip below Node.js 20.19.0, while the older-runtime refusal test still runs.
+See [`watch.e2e.test.ts`](../src/__tests__/watch.e2e.test.ts) and the [CI matrix](./workflows/ci.yaml) for the runtime coverage.
 
-For compatibility testing with another Node executable, set `TSC_AFTER_NODE_EXECUTABLE` and `TSC_AFTER_EXPECTED_NODE_VERSION`.
-Both default to the Node version running Vitest:
+For compatibility testing with another Node executable, set both `TSC_AFTER_NODE_EXECUTABLE` and `TSC_AFTER_EXPECTED_NODE_VERSION` to its path and version.
 
 ```shell
 TSC_AFTER_NODE_EXECUTABLE=/path/to/node TSC_AFTER_EXPECTED_NODE_VERSION=18.11.0 pnpm run test:e2e --run
 ```
 
-The supported ranges live in `package.json`.
+The package's Node.js and TypeScript peer ranges live in `package.json`; the supported combination also depends on the TypeScript version and whether watch mode is used.
 The CLI uses [`util.parseArgs()`'s `default` option](https://nodejs.org/api/util.html#utilparseargsconfig), added in Node.js 16.19.0 and 18.11.0; this is why the Node.js range is `^16.19.0 || >=18.11.0` and excludes Node.js 17 and 18.0 through 18.10.
 The TypeScript peer range is `>=4.2.4 <7 || >=7.1.2 <8`.
 TypeScript 7.1.2 uses [`process.getBuiltinModule`](https://nodejs.org/api/process.html#processgetbuiltinmoduleid), added in Node.js 20.16.0 and 22.3.0; Node.js 21 and 22.0 through 22.2 do not provide it.
-Although TypeScript 7.1.2 declares Node.js `>=16.20.0`, its `tsc` entrypoint and synchronous API fail on Node.js 16.20.2; its supported runtime range is `^20.16.0 || >=22.3.0`.
+Although TypeScript 7.1.2 declares Node.js `>=16.20.0`, its `tsc` entrypoint and synchronous API fail on Node.js 16.20.2.
+The supported range for TypeScript 7 is `^20.19.0 || >=22.3.0` for both one-shot and watch mode; this is a support boundary, not a new runtime refusal.
+For TypeScript 4.2.4–6.x, one-shot runs retain the package's Node.js range, while watch mode requires Node.js 20.19.0 or newer.
 These are API availability and runtime requirements, not a policy against odd-numbered Node.js lines; reconsider the exclusions if the CLI or compiler requirements change.
 Keep TypeScript 6 as the default development compiler while typechecking and lint tooling still require TypeScript's pre-7 API.
 TypeScript 4.2 is the oldest supported minor because earlier versions compute output paths differently without `rootDir`; 4.2.4 is the latest patch of that release line.
 `README.md` gives users only a summary of these ranges; keep the exact bounds and their reasons here.
 
 Every entry of the CI test job runs the full unit and end-to-end suites together with coverage.
-The entries cover the locked TypeScript on Ubuntu and Windows, and on the lowest supported version of each Node.js line.
-They also cover TypeScript 4.2.4 on Node.js 16.19.0 and TypeScript 7.1.2 on Node.js 20.16.0 and 22.3.0, the development runtime, and Windows.
-Vitest always runs on the development runtime from `package.json`; the Node.js entry selects the Node.js that runs `tsc` and `tsc-after`.
+The entries cover the locked TypeScript, the oldest supported TypeScript, TypeScript 7.1.2, and representative Node.js versions and operating systems.
+Vitest always runs on the development runtime from `package.json`; a Node.js matrix entry selects a CLI runtime for compatibility testing.
 See the comments in `.github/workflows/ci.yaml` for the pairing rationale and the source of truth for the matrix.
 The `main branch required checks` ruleset requires `CI Gate` and `Conventional title`; `CI Gate` fails unless every job in its `needs` succeeds, so add each CI job that should block merging to its `needs` instead of listing it in the ruleset.
 Repository admins and deploy keys can bypass both checks on PRs and direct pushes, so use the bypass only when the checks cannot run.

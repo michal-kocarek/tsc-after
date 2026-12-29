@@ -18,6 +18,6 @@
 	</g>
 
 	<g font-family="Ubuntu Sans, DejaVu Sans, sans-serif" font-size="28" fill="#9198a1">
-		<text x="96" y="568">Removes only stale outputs · incremental-friendly · zero dependencies</text>
+		<text x="96" y="568">Removes stale outputs · preserves incremental builds · tsconfig-aware</text>
 	</g>
 </svg>

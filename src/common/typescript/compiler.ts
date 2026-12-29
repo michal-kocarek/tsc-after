@@ -5,8 +5,10 @@ export interface Compiler {
 }
 
 export interface ParsedProject {
+	extendedConfigFilePaths: string[];
 	getOutputPaths(): Set<string>;
 	options: CompilerOptions;
+	rootDir: string;
 	sourceFileNames: string[];
 }
 

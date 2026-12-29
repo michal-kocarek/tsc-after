@@ -1,8 +1,9 @@
 import { UserError } from "./common/errors.ts";
 import { parseArgs, printError } from "./common/util.ts";
 import { help } from "./tasks/help.ts";
-import { mainAction } from "./tasks/mainAction.ts";
+import { run } from "./tasks/run.ts";
 import { version } from "./tasks/version.ts";
+import { watch } from "./tasks/watch.ts";
 
 async function main(): Promise<void> {
 	try {
@@ -12,8 +13,10 @@ async function main(): Promise<void> {
 			version();
 		} else if (args.values.help) {
 			help();
+		} else if (args.values.watch) {
+			await watch(args);
 		} else {
-			await mainAction(args);
+			await run(args);
 		}
 	} catch (error) {
 		if (!(error instanceof UserError)) {
@@ -24,4 +27,6 @@ async function main(): Promise<void> {
 	}
 }
 
-void main();
+main().catch((error: unknown) => {
+	throw error;
+});

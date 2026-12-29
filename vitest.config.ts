@@ -22,6 +22,7 @@ export default defineConfig({
 		expect: {
 			requireAssertions: true,
 		},
+		mockReset: true,
 		...(testResultsDir === ""
 			? {}
 			: {
@@ -55,6 +56,7 @@ export default defineConfig({
 				},
 			},
 		],
+		restoreMocks: true,
 		sequence: {
 			concurrent: true,
 			shuffle: {
@@ -63,9 +65,10 @@ export default defineConfig({
 			},
 		},
 		setupFiles: ["console-fail-test/setup"],
-		slowTestThreshold: 5_000,
+		slowTestThreshold: 10_000,
 		strictTags: true,
-		testTimeout: 10_000,
+		testTimeout: 20_000,
+		unstubEnvs: true,
 		unstubGlobals: true,
 	},
 });

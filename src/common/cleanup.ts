@@ -7,6 +7,7 @@ import { assertUnreachable, isNodeErrorOf, UserError } from "./errors.ts";
 import {
 	classifyDirEntry,
 	displayPath,
+	findUnsafeDirectoryComponent,
 	isPathInside,
 	lstatIfExists,
 	normalizedAncestorDirPaths,
@@ -20,6 +21,18 @@ export interface CleanupRoot {
 	name: "declarationDir" | "outDir";
 	path: string;
 	relativePath: string;
+}
+
+export type WatchCleanupHoldBackReason =
+	"awaiting confirmation" | "recently modified" | "source file changed";
+
+export interface WatchCleanupOptions {
+	holdBackRemoval: (
+		verdict: { path: string; type: "removeDir" | "removeFile" },
+		root: CleanupRoot,
+	) => undefined | { reason: WatchCleanupHoldBackReason; retryAt: number };
+	reconcilePendingRemovals: (plannedRemovalPaths: readonly string[]) => void;
+	useCaseSensitiveFileNames: boolean;
 }
 
 interface RootCleanup {
@@ -39,6 +52,12 @@ type SkipReason =
 
 type Verdict =
 	| { path: string; reason: SkipReason; type: "skipped" }
+	| {
+			path: string;
+			reason: WatchCleanupHoldBackReason;
+			retryAt: number;
+			type: "heldBack";
+	  }
 	| { path: string; type: "removeDir" }
 	| { path: string; type: "removeFile" };
 
@@ -126,45 +145,75 @@ export function planCleanup(
 /**
  * Removes what the plan marks for removal, contents before their directories.
  * Returns the plan's verdicts, with a busy cleanup root reported as skipped.
+ * In watch mode, holds back removals that aren't yet safe (ADR-0001) and never
+ * removes a cleanup root; the controller guarantees that a discarded plan never
+ * reaches this function.
  */
 export function applyCleanup(
 	plan: CleanupPlan,
-	{ dry }: { dry: boolean },
+	{ dry, watch }: { dry: boolean; watch: undefined | WatchCleanupOptions },
 ): CleanupPlan {
-	return plan.map(({ root, verdicts }) => ({
+	if (dry) {
+		return plan;
+	}
+
+	// Paths that stay, so every planned ancestor directory must stay too.
+	const keptPaths: string[] = [];
+	const result = plan.map(({ root, verdicts }) => ({
 		root,
-		verdicts: verdicts.map((verdict): Verdict => {
-			if (dry) {
-				return verdict;
-			}
-			switch (verdict.type) {
-				case "removeDir":
-					try {
-						fs.rmdirSync(verdict.path);
-					} catch (error) {
-						if (
-							verdict.path === root.path &&
-							isNodeErrorOf(error, Error, "EBUSY")
-						) {
-							return {
+		verdicts: verdicts.flatMap((verdict): Verdict[] => {
+			if (watch !== undefined) {
+				if (verdict.type === "removeDir" && verdict.path === root.path) {
+					keptPaths.push(verdict.path);
+					return [];
+				}
+				if (
+					verdict.type === "removeDir" &&
+					keptPaths.some((keptPath) =>
+						isPathInside(
+							verdict.path,
+							keptPath,
+							watch.useCaseSensitiveFileNames,
+						),
+					)
+				) {
+					return [
+						{
+							path: verdict.path,
+							reason: "directory not empty",
+							type: "skipped",
+						},
+					];
+				}
+				if (verdict.type === "removeDir" || verdict.type === "removeFile") {
+					const holdBackDecision = watch.holdBackRemoval(verdict, root);
+					if (holdBackDecision !== undefined) {
+						keptPaths.push(verdict.path);
+						return [
+							{
+								...holdBackDecision,
 								path: verdict.path,
-								reason: "busy directory",
-								type: "skipped",
-							};
-						}
-						throw error;
+								type: "heldBack",
+							},
+						];
 					}
-					return verdict;
-				case "removeFile":
-					fs.rmSync(verdict.path, { recursive: false });
-					return verdict;
-				case "skipped":
-					return verdict;
-				default:
-					return assertUnreachable(verdict);
+				}
 			}
+			return [removeVerdictPath(verdict, root)];
 		}),
 	}));
+
+	if (watch !== undefined) {
+		watch.reconcilePendingRemovals(
+			plan.flatMap(({ verdicts }) =>
+				verdicts
+					.filter(({ type }) => type === "removeDir" || type === "removeFile")
+					.map(({ path: verdictPath }) => verdictPath),
+			),
+		);
+	}
+
+	return result;
 }
 
 export function resolveCleanupRoots(
@@ -203,23 +252,16 @@ export function resolveCleanupRoots(
 			);
 		}
 
-		let componentPath = cwd;
-		for (const component of path.relative(cwd, root.path).split(path.sep)) {
-			componentPath = path.join(componentPath, component);
-			const stat = lstatIfExists(componentPath);
-			if (stat === undefined) {
-				break;
-			}
-			if (stat.isSymbolicLink()) {
-				throw new UserError(
-					`Refusing to clean ${root.name} through a symbolic link: ${root.relativePath}.`,
-				);
-			}
-			if (!stat.isDirectory()) {
-				throw new UserError(
-					notADirectoryError(root, displayPath(cwd, componentPath)),
-				);
-			}
+		const unsafeComponent = findUnsafeDirectoryComponent(cwd, root.path);
+		if (unsafeComponent?.reason === "symbolicLink") {
+			throw new UserError(
+				`Refusing to clean ${root.name} through a symbolic link: ${root.relativePath}.`,
+			);
+		}
+		if (unsafeComponent !== undefined) {
+			throw new UserError(
+				notADirectoryError(root, displayPath(cwd, unsafeComponent.path)),
+			);
 		}
 
 		for (const file of project.sourceFileNames) {
@@ -252,6 +294,36 @@ export function resolveCleanupRoots(
 
 function notADirectoryError(root: CleanupRoot, componentPath: string): string {
 	return `Refusing to clean ${root.name} '${root.relativePath}': '${componentPath}' is not a directory.`;
+}
+
+function removeVerdictPath(verdict: Verdict, root: CleanupRoot): Verdict {
+	switch (verdict.type) {
+		case "heldBack":
+		case "skipped":
+			return verdict;
+		case "removeDir":
+			try {
+				fs.rmdirSync(verdict.path);
+			} catch (error) {
+				if (
+					verdict.path === root.path &&
+					isNodeErrorOf(error, Error, "EBUSY")
+				) {
+					return {
+						path: verdict.path,
+						reason: "busy directory",
+						type: "skipped",
+					};
+				}
+				throw error;
+			}
+			return verdict;
+		case "removeFile":
+			fs.rmSync(verdict.path, { recursive: false });
+			return verdict;
+		default:
+			return assertUnreachable(verdict);
+	}
 }
 
 /**

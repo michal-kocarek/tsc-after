@@ -1,0 +1,205 @@
+import os from "node:os";
+import path from "node:path";
+
+import type { CleanupPlan } from "../common/cleanup.ts";
+import type { WatchHandlers, WatchTarget } from "../watch/watch.ts";
+
+import { resolveCleanupRoots } from "../common/cleanup.ts";
+import { displayPath, lstatIfExists, realpath } from "../common/paths.ts";
+import { loadProjectWithCompiler, type Project } from "../common/project.ts";
+import { loadCompiler } from "../common/typescript/loadCompiler.ts";
+import {
+	assertWatchSupported,
+	type ParsedCliArgs,
+	printError,
+	printStatus,
+} from "../common/util.ts";
+import {
+	applyCycle,
+	type CyclePlan,
+	planCycle,
+	reportCycle,
+} from "../cycle.ts";
+import {
+	type AppliedCycle,
+	type PreparedCycle,
+	WatchController,
+} from "../watch/controller.ts";
+import { WatchRemovalSafety } from "../watch/removalSafety.ts";
+import { resolveWatchTargets, WatchLifecycle } from "../watch/watch.ts";
+
+const SHUTDOWN_SIGNALS = [
+	"SIGINT",
+	"SIGTERM",
+] as const satisfies NodeJS.Signals[];
+
+type Verdict = CleanupPlan[number]["verdicts"][number];
+
+/**
+ * Runs `tsc-after --watch` until a shutdown signal arrives, then ends the
+ * process by that signal like `tsc --watch` does; rejects on an unexpected error.
+ */
+export async function watch(args: ParsedCliArgs): Promise<void> {
+	assertWatchSupported(process.versions.node);
+
+	const cwd = realpath(process.cwd());
+	const compiler = await loadCompiler();
+	const { noClean, project: projectPath, verbose } = args.values;
+	const removalSafety = new WatchRemovalSafety();
+	let hasAnnouncedConfig = false;
+	let hasReportedCycle = false;
+
+	const handlers: WatchHandlers = {
+		onChange: () => {
+			controller.notifyChange();
+		},
+		onError: (error) => {
+			printError(
+				`Watching failed: ${error instanceof Error ? error.message : String(error)}`,
+			);
+			controller.notifyChange();
+		},
+	};
+	const watchLifecycle = new WatchLifecycle(handlers);
+
+	/** Lets a session whose first load failed recover when the config or a copy source appears. */
+	function getFallbackWatchTargets(): WatchTarget[] {
+		const configPath = path.resolve(cwd, projectPath);
+		return resolveWatchTargets({
+			cleanupRootPaths: [],
+			configFilePaths: [
+				lstatIfExists(configPath)?.isDirectory() === true
+					? path.join(configPath, "tsconfig.json")
+					: configPath,
+			],
+			copySourcePaths: args.copyEntries.map(({ source }) =>
+				path.resolve(cwd, source),
+			),
+			homeDirPath: os.homedir(),
+			sourceFileNames: [],
+			useCaseSensitiveFileNames: compiler.useCaseSensitiveFileNames,
+		});
+	}
+
+	async function prepare(cycleStartedAt: number): Promise<PreparedCycle> {
+		try {
+			const project = loadProjectWithCompiler({ compiler, cwd, projectPath });
+			if (!hasAnnouncedConfig) {
+				hasAnnouncedConfig = true;
+				printStatus(
+					`Using tsconfig: ${displayPath(cwd, project.configFilePath)}`,
+				);
+			}
+			await watchLifecycle.install(
+				resolveWatchTargets({
+					cleanupRootPaths: resolveCleanupRoots(project, cwd).map(
+						({ path: rootPath }) => rootPath,
+					),
+					configFilePaths: [
+						project.configFilePath,
+						...project.extendedConfigFilePaths,
+					],
+					copySourcePaths: args.copyEntries.map(({ source }) =>
+						path.resolve(cwd, source),
+					),
+					homeDirPath: os.homedir(),
+					sourceFileNames: project.sourceFileNames,
+					useCaseSensitiveFileNames: project.useCaseSensitiveFileNames,
+				}),
+			);
+
+			const plan = planCycle(args, project, cwd);
+			return { apply: () => apply(plan, project, cycleStartedAt) };
+		} catch (error) {
+			await watchLifecycle.recover(getFallbackWatchTargets);
+			throw error;
+		}
+	}
+
+	function apply(
+		plan: CyclePlan,
+		project: Project,
+		cycleStartedAt: number,
+	): AppliedCycle {
+		const result = applyCycle(plan, {
+			dry: false,
+			noClean,
+			watch: removalSafety.getCleanupOptions(project, cycleStartedAt),
+		});
+		const verdicts = result.cleanupResults.flatMap((root) => root.verdicts);
+		const changedFiles =
+			verdicts.some(isRemoval) ||
+			result.copyPlan.some(({ type }) => type === "copyFile");
+		const heldBack = verdicts.filter((verdict) => verdict.type === "heldBack");
+		const retryTimes = heldBack.map(({ retryAt }) => retryAt);
+
+		return {
+			changedFiles,
+			heldBackPaths: heldBack.map(({ path: heldBackPath }) =>
+				displayPath(cwd, heldBackPath),
+			),
+			report: () => {
+				if (!hasReportedCycle || changedFiles || verbose) {
+					reportCycle(result, cwd, {
+						dry: false,
+						hasCopyEntries: args.copyEntries.length > 0,
+						noClean,
+						printSummary: printStatus,
+						verbose,
+					});
+				}
+				hasReportedCycle = true;
+			},
+			retryAt: retryTimes.length === 0 ? undefined : Math.min(...retryTimes),
+		};
+	}
+
+	const controller = new WatchController({
+		close: () => closeResources(),
+		cycle: { prepare },
+		verbose,
+	});
+	let shutdownSignal: (typeof SHUTDOWN_SIGNALS)[number] | undefined;
+
+	async function closeResources(): Promise<void> {
+		try {
+			await watchLifecycle.close();
+		} finally {
+			compiler.close();
+		}
+	}
+
+	const shutdownHandlers = SHUTDOWN_SIGNALS.map((signal) => {
+		const handler = () => {
+			removeShutdownHandlers();
+			shutdownSignal = signal;
+			// `done` carries shutdown failures to the session awaiting it below.
+			controller.stop().catch(() => undefined);
+		};
+		return { handler, signal };
+	});
+	function removeShutdownHandlers(): void {
+		for (const { handler, signal } of shutdownHandlers) {
+			process.removeListener(signal, handler);
+		}
+	}
+	for (const { handler, signal } of shutdownHandlers) {
+		process.on(signal, handler);
+	}
+
+	controller.start();
+	try {
+		await controller.done;
+		if (shutdownSignal !== undefined) {
+			// The handler prevents the default signal termination; re-send it after cleanup
+			// so the parent sees termination by signal rather than a normal exit.
+			process.kill(process.pid, shutdownSignal);
+		}
+	} finally {
+		removeShutdownHandlers();
+	}
+}
+
+function isRemoval(verdict: Verdict): boolean {
+	return verdict.type === "removeFile" || verdict.type === "removeDir";
+}

@@ -31,6 +31,10 @@ export function help() {
 				"Removes stale outputs of the TypeScript project located at the specified path.",
 			),
 			command(
+				`concurrently -k "tsc -w" "${binName} -w"`,
+				"Runs cleanup alongside the TypeScript compiler in watch mode.",
+			),
+			command(
 				`${binName} --copy src/schema.json:schema.json`,
 				"Removes stale outputs, then copies a file into 'outDir'.",
 			),

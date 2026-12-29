@@ -4,27 +4,24 @@ import { dirname, join } from "node:path";
 import { describe, it } from "vitest";
 
 import {
-	parseTypeScriptVersion,
+	parseVersion,
 	typescriptVersion,
 } from "../common/typescript/version.ts";
 import {
 	listEmittedFiles,
-	pathExists,
-	readTree,
-	repositoryRoot,
 	runTsc,
 	runTscAfter,
-	toPlatformSep,
 	withCleanModes,
-	withProject,
-} from "./project.ts";
+} from "./cli.ts";
+import { pathExists, readTree, toPlatformSep } from "./fs.ts";
+import { createProject, repositoryRoot } from "./project.ts";
 import { EXTENDED_E2E_TIMEOUT_MS } from "./timeouts.ts";
 
 const require = createRequire(import.meta.url);
 
-const MINIMUM_TYPESCRIPT_4_2 = parseTypeScriptVersion("4.2.0");
-const MINIMUM_TYPESCRIPT_5_9 = parseTypeScriptVersion("5.9.0");
-const MINIMUM_TYPESCRIPT_6_0 = parseTypeScriptVersion("6.0.0");
+const MINIMUM_TYPESCRIPT_4_2 = parseVersion("4.2.0");
+const MINIMUM_TYPESCRIPT_5_9 = parseVersion("5.9.0");
+const MINIMUM_TYPESCRIPT_6_0 = parseVersion("6.0.0");
 
 const starterProjects: readonly StarterProject[] = [
 	{
@@ -71,29 +68,24 @@ describe.each(starterProjects)("starter project $name", (starterProject) => {
 				expect,
 				task,
 			}) => {
-				await withProject(
-					task,
-					async (projectDir) => {
-						await linkNodeLtsDependenciesIfNeeded(starterProject, projectDir);
-						await runTsc([], { cwd: projectDir });
-						const treeBeforeCleanup = await readTree(projectDir);
+				const projectDir = await createProject(task, {
+					fixtureDir: starterProject.fixtureDir,
+				});
+				await linkNodeLtsDependenciesIfNeeded(starterProject, projectDir);
+				await runTsc([], { cwd: projectDir });
+				const treeBeforeCleanup = await readTree(projectDir);
 
-						const cleanup = await runTscAfter([], { cwd: projectDir });
+				const cleanup = await runTscAfter([], { cwd: projectDir });
 
-						expect(cleanup.exitCode).toBe(0);
-						expect(cleanup.stderr).toBe("");
-						await expect(readTree(projectDir)).resolves.toStrictEqual(
-							treeBeforeCleanup,
-						);
-						await expect(
-							existingNodeLtsDependencies(starterProject, projectDir),
-						).resolves.toStrictEqual(
-							starterProject.withNodeLtsDependencies === true
-								? [true, true]
-								: [],
-						);
-					},
-					{ fixtureDir: starterProject.fixtureDir },
+				expect(cleanup.exitCode).toBe(0);
+				expect(cleanup.stderr).toBe("");
+				await expect(readTree(projectDir)).resolves.toStrictEqual(
+					treeBeforeCleanup,
+				);
+				await expect(
+					existingNodeLtsDependencies(starterProject, projectDir),
+				).resolves.toStrictEqual(
+					starterProject.withNodeLtsDependencies === true ? [true, true] : [],
 				);
 			});
 
@@ -101,81 +93,73 @@ describe.each(starterProjects)("starter project $name", (starterProject) => {
 				"cleans $name in $mode mode",
 				{ timeout: EXTENDED_E2E_TIMEOUT_MS },
 				async ({ args, mode }, { expect, task }) => {
-					await withProject(
-						task,
-						async (projectDir) => {
-							await linkNodeLtsDependenciesIfNeeded(starterProject, projectDir);
-							await runTsc([], { cwd: projectDir });
-							await rm(join(projectDir, "src/utils"), {
-								recursive: true,
-							});
-							await runTsc([], { cwd: projectDir });
-							const treeBeforeCleanup = await readTree(projectDir);
+					const projectDir = await createProject(task, {
+						fixtureDir: starterProject.fixtureDir,
+					});
+					await linkNodeLtsDependenciesIfNeeded(starterProject, projectDir);
+					await runTsc([], { cwd: projectDir });
+					await rm(join(projectDir, "src/utils"), { recursive: true });
+					await runTsc([], { cwd: projectDir });
+					const treeBeforeCleanup = await readTree(projectDir);
 
-							const cleanup = await runTscAfter(args, { cwd: projectDir });
+					const cleanup = await runTscAfter(args, { cwd: projectDir });
 
-							expect(cleanup.exitCode).toBe(0);
-							expect(cleanup.stderr).toBe("");
+					expect(cleanup.exitCode).toBe(0);
+					expect(cleanup.stderr).toBe("");
+					expect(
+						await existingNodeLtsDependencies(starterProject, projectDir),
+					).toStrictEqual(
+						starterProject.withNodeLtsDependencies === true ? [true, true] : [],
+					);
 
-							expect(
-								await existingNodeLtsDependencies(starterProject, projectDir),
-							).toStrictEqual(
-								starterProject.withNodeLtsDependencies === true
-									? [true, true]
-									: [],
-							);
+					const verifyCleanup =
+						mode === "dry"
+							? async () => {
+									for (const file of starterProject.expectedStaleFiles) {
+										expect(cleanup.stdout).toContain(
+											toPlatformSep(`Would remove file: ${file}`),
+										);
+									}
 
-							if (mode === "dry") {
-								for (const file of starterProject.expectedStaleFiles) {
-									expect(cleanup.stdout).toContain(
-										toPlatformSep(`Would remove file: ${file}`),
+									expect(await readTree(projectDir)).toStrictEqual(
+										treeBeforeCleanup,
 									);
 								}
+							: async () => {
+									const treeAfterCleanup = await readTree(projectDir);
+									const emittedFiles = await listEmittedFiles(projectDir);
+									const outDirFiles = Object.keys(
+										await readTree(join(projectDir, "dist")),
+									)
+										.map((file) => `dist/${file}`)
+										.sort();
 
-								expect(await readTree(projectDir)).toStrictEqual(
-									treeBeforeCleanup,
-								);
+									expect(outDirFiles).toStrictEqual(emittedFiles);
+									expect(await pathExists(join(projectDir, "dist/utils"))).toBe(
+										false,
+									);
 
-								return;
-							}
+									for (const file of starterProject.expectedStaleFiles) {
+										await expect(
+											pathExists(join(projectDir, file)),
+										).resolves.toBe(false);
+									}
 
-							const treeAfterCleanup = await readTree(projectDir);
-							const emittedFiles = await listEmittedFiles(projectDir);
-							const outDirFiles = Object.keys(
-								await readTree(join(projectDir, "dist")),
-							)
-								.map((file) => `dist/${file}`)
-								.sort();
+									expect(treeOutsideOutDir(treeAfterCleanup)).toStrictEqual(
+										treeOutsideOutDir(treeBeforeCleanup),
+									);
 
-							expect(outDirFiles).toStrictEqual(emittedFiles);
-							expect(await pathExists(join(projectDir, "dist/utils"))).toBe(
-								false,
-							);
-							await expect(
-								Promise.all(
-									starterProject.expectedStaleFiles.map((file) =>
-										pathExists(join(projectDir, file)),
-									),
-								),
-							).resolves.toStrictEqual(
-								starterProject.expectedStaleFiles.map(() => false),
-							);
-							expect(treeOutsideOutDir(treeAfterCleanup)).toStrictEqual(
-								treeOutsideOutDir(treeBeforeCleanup),
-							);
+									const secondCleanup = await runTscAfter([], {
+										cwd: projectDir,
+									});
 
-							const secondCleanup = await runTscAfter([], {
-								cwd: projectDir,
-							});
-
-							expect(secondCleanup.exitCode).toBe(0);
-							expect(secondCleanup.stderr).toBe("");
-							expect(await readTree(projectDir)).toStrictEqual(
-								treeAfterCleanup,
-							);
-						},
-						{ fixtureDir: starterProject.fixtureDir },
-					);
+									expect(secondCleanup.exitCode).toBe(0);
+									expect(secondCleanup.stderr).toBe("");
+									expect(await readTree(projectDir)).toStrictEqual(
+										treeAfterCleanup,
+									);
+								};
+					await verifyCleanup();
 				},
 			);
 		},
@@ -190,11 +174,13 @@ async function existingNodeLtsDependencies(
 		return [];
 	}
 
-	return Promise.all(
-		nodeLtsDependencies.map((packageName) =>
-			pathExists(join(projectDir, "node_modules", packageName)),
-		),
-	);
+	const existingDependencies: boolean[] = [];
+	for (const packageName of nodeLtsDependencies) {
+		existingDependencies.push(
+			await pathExists(join(projectDir, "node_modules", packageName)),
+		);
+	}
+	return existingDependencies;
 }
 
 async function linkNodeLtsDependenciesIfNeeded(

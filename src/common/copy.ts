@@ -8,6 +8,7 @@ import { assertUnreachable, UserError } from "./errors.ts";
 import {
 	classifyDirEntry,
 	displayPath,
+	findUnsafeDirectoryComponent,
 	isPathInside,
 	lstatIfExists,
 	normalizedAncestorDirPaths,
@@ -361,26 +362,21 @@ function validateDestinationPath(
 ): fs.Stats | undefined {
 	const relativePathFromOutDir = path.relative(outDir, destinationPath);
 	const components = relativePathFromOutDir.split(path.sep).filter(Boolean);
-	let currentPath = outDir;
-
-	for (const component of components.slice(0, -1)) {
-		currentPath = path.join(currentPath, component);
-		const stat = lstatIfExists(currentPath);
-		if (stat === undefined) {
-			break;
-		}
-		if (stat.isSymbolicLink()) {
-			throw refusingCopyTo(
-				displayPath(cwd, destinationPath),
-				`path component '${displayPath(cwd, currentPath)}' is a symbolic link`,
-			);
-		}
-		if (!stat.isDirectory()) {
-			throw refusingCopyTo(
-				displayPath(cwd, destinationPath),
-				`path component '${displayPath(cwd, currentPath)}' is not a directory`,
-			);
-		}
+	const destinationParentPath =
+		components.length === 0 ? outDir : path.dirname(destinationPath);
+	const unsafeComponent = findUnsafeDirectoryComponent(
+		outDir,
+		destinationParentPath,
+	);
+	if (unsafeComponent !== undefined) {
+		const reason =
+			unsafeComponent.reason === "symbolicLink"
+				? "is a symbolic link"
+				: "is not a directory";
+		throw refusingCopyTo(
+			displayPath(cwd, destinationPath),
+			`path component '${displayPath(cwd, unsafeComponent.path)}' ${reason}`,
+		);
 	}
 
 	const destinationStat = lstatIfExists(destinationPath);

@@ -1,6 +1,7 @@
 import type * as TypeScript7Sync from "typescript-7/sync";
 
 import fs from "node:fs";
+import path from "node:path";
 
 import type { Compiler, ParsedProject } from "./compiler.ts";
 
@@ -107,6 +108,8 @@ export class TypeScript7Compiler implements Compiler {
 					: undefined,
 		};
 		return {
+			// The TypeScript 7 sync API does not expose extended config paths.
+			extendedConfigFilePaths: [],
 			getOutputPaths: () => {
 				const outputPaths = new Set(
 					sourceFileNames.flatMap((fileName) =>
@@ -120,13 +123,17 @@ export class TypeScript7Compiler implements Compiler {
 				return outputPaths;
 			},
 			options: config.options,
+			rootDir: path.resolve(
+				path.dirname(configFilePath),
+				config.options.rootDir ?? ".",
+			),
 			sourceFileNames,
 		};
 	}
 }
 
 async function loadTypeScript7SyncModule(): Promise<typeof TypeScript7Sync> {
-	// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+	// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- Trust the TypeScript 7 module declaration.
 	const typescriptSyncModule: typeof TypeScript7Sync = await import(
 		syncModuleSpecifier
 	);

@@ -1,23 +1,21 @@
 import { describe, it } from "vitest";
 
-import { parseTypeScriptVersion } from "../version.ts";
+import { parseVersion } from "../version.ts";
 
-describe(parseTypeScriptVersion, () => {
+describe(parseVersion, () => {
 	it("parses a stable version", ({ expect }) => {
-		expect(parseTypeScriptVersion("5.9.3")).toBe(5_009_003);
+		expect(parseVersion("5.9.3")).toBe(5_009_003);
 	});
 
 	it("ignores a prerelease suffix", ({ expect }) => {
-		expect(parseTypeScriptVersion("7.1.0-beta")).toBe(7_001_000);
+		expect(parseVersion("7.1.0-beta")).toBe(7_001_000);
 	});
 
 	it("orders multi-digit major versions correctly", ({ expect }) => {
-		expect(parseTypeScriptVersion("10.0.0")).toBeGreaterThan(
-			parseTypeScriptVersion("7.1.0"),
-		);
+		expect(parseVersion("10.0.0")).toBeGreaterThan(parseVersion("7.1.0"));
 	});
 
 	it("returns NaN for malformed versions", ({ expect }) => {
-		expect(Number.isNaN(parseTypeScriptVersion("not-a-version"))).toBe(true);
+		expect(Number.isNaN(parseVersion("not-a-version"))).toBe(true);
 	});
 });

@@ -1,9 +1,12 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, it } from "vitest";
 
 import {
 	classifyDirEntry,
 	displayPath,
+	findUnsafeDirectoryComponent,
 	isPathInside,
 	normalizedAncestorDirPaths,
 } from "../paths.ts";
@@ -32,6 +35,75 @@ describe(classifyDirEntry, () => {
 		).toBe("directory");
 		expect(classifyDirEntry(stat, parentStat)).toBe("unknown");
 	});
+});
+
+describe(findUnsafeDirectoryComponent, () => {
+	it("ignores the starting directory and stops at a missing component", ({
+		expect,
+		onTestFinished,
+	}) => {
+		const tempDir = createTempDir(onTestFinished);
+		const startDirPath = path.join(tempDir, "start");
+		fs.writeFileSync(startDirPath, "not a directory");
+
+		expect(
+			findUnsafeDirectoryComponent(startDirPath, startDirPath),
+		).toBeUndefined();
+
+		const existingStartDirPath = path.join(tempDir, "existing");
+		fs.mkdirSync(existingStartDirPath);
+		const existingEndDirPath = path.join(existingStartDirPath, "nested");
+		fs.mkdirSync(existingEndDirPath);
+
+		expect(
+			findUnsafeDirectoryComponent(existingStartDirPath, existingEndDirPath),
+		).toBeUndefined();
+		expect(
+			findUnsafeDirectoryComponent(
+				existingStartDirPath,
+				path.join(existingStartDirPath, "missing", "nested"),
+			),
+		).toBeUndefined();
+	});
+
+	it("returns the first non-directory component including the end", ({
+		expect,
+		onTestFinished,
+	}) => {
+		const tempDir = createTempDir(onTestFinished);
+		const startDirPath = path.join(tempDir, "start");
+		const filePath = path.join(startDirPath, "file");
+		fs.mkdirSync(startDirPath);
+		fs.writeFileSync(filePath, "not a directory");
+
+		expect(findUnsafeDirectoryComponent(startDirPath, filePath)).toStrictEqual({
+			path: filePath,
+			reason: "notDirectory",
+		});
+		expect(
+			findUnsafeDirectoryComponent(startDirPath, path.join(filePath, "nested")),
+		).toStrictEqual({ path: filePath, reason: "notDirectory" });
+	});
+
+	it.skipIf(process.platform === "win32")(
+		"returns the first symbolic-link component",
+		({ expect, onTestFinished }) => {
+			const tempDir = createTempDir(onTestFinished);
+			const startDirPath = path.join(tempDir, "start");
+			const linkPath = path.join(startDirPath, "linked");
+			const targetDirPath = path.join(tempDir, "target");
+			fs.mkdirSync(startDirPath);
+			fs.mkdirSync(targetDirPath);
+			fs.symlinkSync(targetDirPath, linkPath, "dir");
+
+			expect(
+				findUnsafeDirectoryComponent(
+					startDirPath,
+					path.join(linkPath, "nested"),
+				),
+			).toStrictEqual({ path: linkPath, reason: "symbolicLink" });
+		},
+	);
 });
 
 describe(displayPath, () => {
@@ -133,3 +205,11 @@ describe(normalizedAncestorDirPaths, () => {
 		]);
 	});
 });
+
+function createTempDir(onTestFinished: (cleanup: () => void) => void): string {
+	const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "tsc-after-paths-"));
+	onTestFinished(() => {
+		fs.rmSync(tempDir, { force: true, recursive: true });
+	});
+	return tempDir;
+}

@@ -22,20 +22,16 @@ describe(version, () => {
 			versions: { ...process.versions, node: "22.0.0" },
 		});
 
-		try {
-			using log = vi.spyOn(console, "log").mockReturnValue();
+		using log = vi.spyOn(console, "log").mockReturnValue();
 
-			version();
+		version();
 
-			expect(log).toHaveBeenCalledExactlyOnceWith(expect.any(String));
+		expect(log).toHaveBeenCalledExactlyOnceWith(expect.any(String));
 
-			const output = (log.mock.calls[0] ?? []).join("");
+		const output = (log.mock.calls[0] ?? []).join("");
 
-			expect(output).toBe(
-				`tsc-after/${packageJson.version} linux-x64 node-22.0.0 typescript-6.7.8`,
-			);
-		} finally {
-			vi.unstubAllGlobals();
-		}
+		expect(output).toBe(
+			`tsc-after/${packageJson.version} linux-x64 node-22.0.0 typescript-6.7.8`,
+		);
 	});
 });
