@@ -376,6 +376,61 @@ const emittedLayouts: EmittedLayout[] = [
 				},
 			]
 		: []),
+	...(typescriptVersion >= 5_300_000
+		? [
+				{
+					compilerOptions: {
+						allowArbitraryExtensions: true,
+						module: "esnext",
+						rootDir: "src",
+					},
+					expectedEmittedFiles: ["dist/main.js"],
+					files: ["src/image.d.png.ts", "src/main.ts", "src/styles.d.css.ts"],
+					name: "TypeScript does not copy CSS and PNG assets imported with import attributes",
+					sourceFiles: {
+						"src/image.d.png.ts":
+							"declare const image: Uint8Array; export default image;",
+						"src/image.png": "image bytes",
+						"src/main.ts":
+							'import image from "./image.png" with { type: "bytes" }; import styles from "./styles.css" with { type: "css" }; void image; void styles;',
+						"src/styles.css": "body { color: red; }",
+						"src/styles.d.css.ts":
+							"declare const styles: string; export default styles;",
+					},
+					staleFiles: ["dist/image.png", "dist/styles.css"],
+				},
+			]
+		: []),
+	...(typescriptVersion >= 7_001_002
+		? [
+				{
+					compilerOptions: {
+						module: "esnext",
+						rootDir: "src",
+					},
+					expectedEmittedFiles: ["dist/main.js"],
+					files: ["src/assets.d.ts", "src/main.ts"],
+					name: "TypeScript does not copy CSS and PNG assets typed by import attributes",
+					sourceFiles: {
+						"src/assets.d.ts": [
+							'declare module "*" with { type: "bytes" } {',
+							"const content: Uint8Array;",
+							"export default content;",
+							"}",
+							'declare module "*" with { type: "css" } {',
+							"const content: CSSStyleSheet;",
+							"export default content;",
+							"}",
+						].join("\n"),
+						"src/image.png": "image bytes",
+						"src/main.ts":
+							'import image from "./image.png" with { type: "bytes" }; import styles from "./styles.css" with { type: "css" }; void image; void styles;',
+						"src/styles.css": "body { color: red; }",
+					},
+					staleFiles: ["dist/image.png", "dist/styles.css"],
+				},
+			]
+		: []),
 	...(typescriptVersion >= 5_000_000
 		? [
 				{
