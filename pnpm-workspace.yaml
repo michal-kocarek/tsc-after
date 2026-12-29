@@ -8,54 +8,6 @@ hoist: false
 lockfile:
   includeResolutionSettings: true
 
-# Keep in sync with the npm cooldown in .github/dependabot.yaml.
-minimumReleaseAge: 10080
-# Keep exceptions exact; pnpm prunes them when they leave the lockfile.
-minimumReleaseAgeExclude:
-  - "@inquirer/figures@2.1.1"
-  - "@pnpm/exe.android-arm64@12.31.0"
-  - "@pnpm/exe.android-x64@12.31.0"
-  - "@pnpm/exe.darwin-arm64@12.31.0"
-  - "@pnpm/exe.darwin-x64@12.31.0"
-  - "@pnpm/exe.freebsd-x64@12.31.0"
-  - "@pnpm/exe.linux-arm64-musl@12.31.0"
-  - "@pnpm/exe.linux-arm64@12.31.0"
-  - "@pnpm/exe.linux-loong64@12.31.0"
-  - "@pnpm/exe.linux-ppc64@12.31.0"
-  - "@pnpm/exe.linux-riscv64@12.31.0"
-  - "@pnpm/exe.linux-s390x@12.31.0"
-  - "@pnpm/exe.linux-x64-musl@12.31.0"
-  - "@pnpm/exe.linux-x64@12.31.0"
-  - "@pnpm/exe.netbsd-x64@12.31.0"
-  - "@pnpm/exe.win32-arm64@12.31.0"
-  - "@pnpm/exe.win32-x64@12.31.0"
-  - "@typescript/typescript-aix-ppc64@7.1.2"
-  - "@typescript/typescript-android-arm64@7.1.2"
-  - "@typescript/typescript-darwin-arm64@7.1.2"
-  - "@typescript/typescript-darwin-x64@7.1.2"
-  - "@typescript/typescript-freebsd-arm64@7.1.2"
-  - "@typescript/typescript-freebsd-x64@7.1.2"
-  - "@typescript/typescript-linux-arm64@7.1.2"
-  - "@typescript/typescript-linux-arm@7.1.2"
-  - "@typescript/typescript-linux-loong64@7.1.2"
-  - "@typescript/typescript-linux-mips64el@7.1.2"
-  - "@typescript/typescript-linux-ppc64@7.1.2"
-  - "@typescript/typescript-linux-riscv64@7.1.2"
-  - "@typescript/typescript-linux-s390x@7.1.2"
-  - "@typescript/typescript-linux-x64@7.1.2"
-  - "@typescript/typescript-netbsd-arm64@7.1.2"
-  - "@typescript/typescript-netbsd-x64@7.1.2"
-  - "@typescript/typescript-openbsd-arm64@7.1.2"
-  - "@typescript/typescript-openbsd-x64@7.1.2"
-  - "@typescript/typescript-sunos-x64@7.1.2"
-  - "@typescript/typescript-win32-arm64@7.1.2"
-  - "@typescript/typescript-win32-x64@7.1.2"
-  - mdast-util-find-and-replace@3.0.5
-  - mdast-util-gfm-autolink-literal@2.1.2
-  - pnpm@12.31.0
-  - socks@2.8.11
-  - typescript@7.1.2
-  - unbash@6.0.5
 minimumReleaseAgeExcludePrune: true
 
 trustPolicy: no-downgrade
