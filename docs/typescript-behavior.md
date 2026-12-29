@@ -10,7 +10,7 @@ Recheck them when the supported compiler versions change and lock either existin
 TypeScript 7.1 also supports ambient module declarations that match import attributes, such as `type: "css"` and `type: "bytes"` ([announcement](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1/#support-for-import-attributes-in-ambient-modules)).
 Those declarations provide types but do not validate that the imported file exists.
 
-The E2E cases in [`emittedLayouts.e2e.test.ts`](../src/__tests__/emittedLayouts.e2e.test.ts) verify that CSS and PNG imports emit only JavaScript and that existing asset paths in `outDir` are treated as stale.
+The E2E cases in [`emittedLayouts.e2e.test.ts`](../src/__tests__/emittedLayouts.e2e.test.ts) enable declaration emit and verify that CSS and PNG imports produce JavaScript and declaration files, but no asset files; existing asset paths in `outDir` are treated as stale.
 
 JSON is a special case: `resolveJsonModule` can emit JSON, and its behavior has separate coverage in the emitted-layout tests.
 

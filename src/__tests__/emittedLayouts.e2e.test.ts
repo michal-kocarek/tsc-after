@@ -12,15 +12,25 @@ import {
 } from "./project.ts";
 
 interface EmittedLayout {
+	/** Relative directory names of cleanup roots expected in the `tsc-after` summary; omitted to skip checking roots. */
 	cleanupRoots?: string[];
+	/** Compiler options merged over the shared isolated options and `outDir`. */
 	compilerOptions?: Record<string, unknown>;
+	/** Exact emitted paths expected after `tsc` runs; checked by scanning `dist`. */
 	expectedEmittedFiles?: string[];
+	/** Suffixes for which at least one emitted path is expected after `tsc` runs. */
 	expectedEmittedFileSuffixes?: string[];
+	/** Project-relative paths passed as the `files` entry in `tsconfig.json`. */
 	files?: string[];
+	/** Optional fixture directory used to initialize the test project. */
 	fixtureDir?: string;
+	/** Project-relative paths passed as the `include` entry in `tsconfig.json`. */
 	include?: string[];
+	/** Case name used in the test title. */
 	name: string;
+	/** Project-relative files written before compiling; contents are checked after cleanup. */
 	sourceFiles: Record<string, string>;
+	/** Additional stale output paths created after `tsc` and expected removed by `tsc-after`. */
 	staleFiles?: string[];
 }
 
@@ -381,10 +391,11 @@ const emittedLayouts: EmittedLayout[] = [
 				{
 					compilerOptions: {
 						allowArbitraryExtensions: true,
+						declaration: true,
 						module: "esnext",
 						rootDir: "src",
 					},
-					expectedEmittedFiles: ["dist/main.js"],
+					expectedEmittedFiles: ["dist/main.d.ts", "dist/main.js"],
 					files: ["src/image.d.png.ts", "src/main.ts", "src/styles.d.css.ts"],
 					name: "TypeScript does not copy CSS and PNG assets imported with import attributes",
 					sourceFiles: {
@@ -405,10 +416,11 @@ const emittedLayouts: EmittedLayout[] = [
 		? [
 				{
 					compilerOptions: {
+						declaration: true,
 						module: "esnext",
 						rootDir: "src",
 					},
-					expectedEmittedFiles: ["dist/main.js"],
+					expectedEmittedFiles: ["dist/main.d.ts", "dist/main.js"],
 					files: ["src/assets.d.ts", "src/main.ts"],
 					name: "TypeScript does not copy CSS and PNG assets typed by import attributes",
 					sourceFiles: {
