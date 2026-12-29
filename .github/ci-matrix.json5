@@ -1,0 +1,47 @@
+{
+	// Matrix fields:
+	// - include: compatible runner/compiler combinations; each item is one test job.
+	// - os: linux, windows, or macos; omitted means linux.
+	// - node: exact CLI runtime version; omitted uses the package development runtime.
+	// - typescript: exact compiler version; omitted uses the locked compiler.
+	// - pr: true includes this entry in pull request validation; false or omitted means full runs only.
+	// - prFull: true runs extended tests for this pull request entry; omitted means the default PR subset.
+	// The pr field is removed before passing entries to the GitHub Actions matrix; prFull is retained.
+	include: [
+		// Locked TypeScript and the default Node.js runtime on Linux.
+		{ os: "linux", pr: true },
+		// Locked TypeScript and the default Node.js runtime on Windows.
+		{ os: "windows", pr: true },
+		// Exercise the real watch implementation at its minimum supported Node.js version on macOS.
+		{ os: "macos", node: "20.19.0" },
+		// Check the package's oldest supported Node.js version; keep in sync with engines.node.
+		{ os: "linux", node: "16.19.0" },
+		// Check the oldest supported Node.js 18 release.
+		{ os: "linux", node: "18.11.0" },
+		// Check the oldest supported Node.js 20 release.
+		{ os: "linux", node: "20.0.0" },
+		// Check the oldest supported Node.js 22 release.
+		{ os: "linux", node: "22.0.0" },
+		// Check the oldest supported Node.js 24 release.
+		{ os: "linux", node: "24.0.0" },
+		// Check the oldest supported Node.js 26 release.
+		{ os: "linux", node: "26.0.0" },
+		// Cover the oldest supported TypeScript on the oldest supported Node.js; keep in sync with peerDependencies.
+		{
+			os: "linux",
+			node: "16.19.0",
+			typescript: "4.2.4",
+			pr: true,
+		},
+		// Keep oldest-TypeScript watch coverage on the watch-compatible Node.js minimum.
+		{ os: "linux", node: "20.19.0", typescript: "4.2.4" },
+		// Check the TypeScript 7.1 adapter on the oldest Node.js supported by watch mode.
+		{ os: "linux", node: "20.19.0", typescript: "7.1.2" },
+		// Check the TypeScript 7.1 adapter on the Node.js 22 line's first supported release.
+		{ os: "linux", node: "22.3.0", typescript: "7.1.2" },
+		// Check the TypeScript 7.1 adapter on the package development runtime.
+		{ os: "linux", typescript: "7.1.2", pr: true, prFull: true },
+		// Check the TypeScript 7.1 adapter on Windows.
+		{ os: "windows", typescript: "7.1.2", pr: true },
+	],
+}

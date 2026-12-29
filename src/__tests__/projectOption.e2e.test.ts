@@ -89,7 +89,7 @@ async function writeProjectLayouts(projectDir: string): Promise<void> {
 	);
 }
 
-describe("--project option", () => {
+describe("--project option", { tags: ["extended"] }, () => {
 	it.for(PROJECT_OPTIONS)(
 		"accepts --project $name like tsc",
 		async ({ configFile, project }, { expect, task }) => {

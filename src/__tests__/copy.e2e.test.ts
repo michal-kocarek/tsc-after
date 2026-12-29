@@ -27,7 +27,7 @@ import {
 import { createProject, ISOLATED_COMPILER_OPTIONS } from "./project.ts";
 import { EXTENDED_E2E_TIMEOUT_MS } from "./timeouts.ts";
 
-describe("copy", () => {
+describe("copy", { tags: ["extended"] }, () => {
 	it.for(withCleanModes([{ name: "copy with cleanup" }]))(
 		"copies a file while cleaning stale outputs ($mode)",
 		async ({ args, mode }, { expect, task }) => {

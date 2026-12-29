@@ -12,7 +12,7 @@ import {
 	SOURCE_FILE,
 } from "./project.ts";
 
-describe("e2e projects", () => {
+describe("e2e projects", { tags: ["extended"] }, () => {
 	it("copies fixtures into isolated projects under the repository", async ({
 		expect,
 		task,

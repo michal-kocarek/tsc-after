@@ -294,6 +294,9 @@ importers:
       husky:
         specifier: 9.1.7
         version: 9.1.7
+      json5:
+        specifier: 2.2.3
+        version: 2.2.3
       knip:
         specifier: 6.57.0
         version: 6.57.0
@@ -2889,6 +2892,11 @@ packages:
 
   json-with-bigint@3.5.14:
     resolution: {integrity: sha512-YHTBLquz1HDrXAtwArbu3f7WYHrjFfvOzGUppIyOEBIK1hwku+GrCIqHMY42KYZhaJefCPvmSSRLG13/544V/w==}
+
+  json5@2.2.3:
+    resolution: {integrity: sha512-XmOWe7eyHYH14cLdVPoyg+GOH3rYX++KpzrylJwSW98t3Nk+U8XOl8FWKOgwtzdb8lXGf6zYwDUzeHMWfxasyg==}
+    engines: {node: '>=6'}
+    hasBin: true
 
   jsonc-eslint-parser@3.3.2:
     resolution: {integrity: sha512-Z726fSTq3bePK984qIYVhJhUaWkBtjBSm7mdvoz5aHjaU4sH8ap5aLYZor4iw9kSwMx2QObceKddWnoWIPANsg==}
@@ -6592,6 +6600,8 @@ snapshots:
   json-stable-stringify-without-jsonify@1.0.1: {}
 
   json-with-bigint@3.5.14: {}
+
+  json5@2.2.3: {}
 
   jsonc-eslint-parser@3.3.2:
     dependencies:

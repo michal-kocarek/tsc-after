@@ -60,10 +60,11 @@ interface StarterProject {
 
 const nodeLtsDependencies = ["@tsconfig/node-lts", "@types/node"];
 
-describe.each(starterProjects)("starter project $name", (starterProject) => {
-	describe.runIf(typescriptVersion >= starterProject.minimumTypeScriptVersion)(
-		"supported TypeScript version",
-		() => {
+describe("starter projects", { tags: ["extended"] }, () => {
+	describe.each(starterProjects)("starter project $name", (starterProject) => {
+		describe.runIf(
+			typescriptVersion >= starterProject.minimumTypeScriptVersion,
+		)("supported TypeScript version", () => {
 			it("does not remove outputs after a fresh build", async ({
 				expect,
 				task,
@@ -162,8 +163,8 @@ describe.each(starterProjects)("starter project $name", (starterProject) => {
 					await verifyCleanup();
 				},
 			);
-		},
-	);
+		});
+	});
 });
 
 async function existingNodeLtsDependencies(

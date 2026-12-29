@@ -75,6 +75,23 @@ jobs:
           name: dist
           path: dist/
           retention-days: 1
+
+  test-matrix:
+    name: Select test matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/prepare
+      - id: select
+        name: Select matrix entries
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: node scripts/select-ci-matrix.js "$EVENT_NAME"
+
   # TypeScript tests its own Node.js compatibility upstream, so test our adapters
   # at the important edges rather than the full cross product. TypeScript 4.2–6.x
   # shares one API path, checked locally on 4.2 and 5.8; CI tests its endpoints.
@@ -85,56 +102,25 @@ jobs:
     # matrix.os is linux (default), windows, or macos, short for the check name.
     name: Test / ${{ matrix.os || 'linux' }}, node ${{ matrix.node || 'default' }}, ts ${{ matrix.typescript || 'default' }}
     runs-on: ${{ matrix.os == 'windows' && 'windows-latest' || matrix.os == 'macos' && 'macos-latest' || 'ubuntu-latest' }}
+    needs: test-matrix
     env:
       TEST_RESULTS_DIR: ${{ github.workspace }}/.tmp/ci
       TSC_AFTER_EXPECTED_NODE_VERSION: ${{ matrix.node || '' }}
       TSC_AFTER_EXPECTED_TYPESCRIPT_VERSION: ${{ matrix.typescript || '' }}
+      PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
+      PR_FULL: ${{ matrix.prFull || false }}
     defaults:
       run:
         shell: bash
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          # Locked TypeScript and default Node.js on both operating systems.
-          - os: linux
-          - os: windows
-          # Exercise the real watch implementation at its minimum Node.js version.
-          - os: macos
-            node: 20.19.0
-          # Locked TypeScript on the oldest Node.js 16; keep this axis in sync with engines.node.
-          - node: 16.19.0
-          # Locked TypeScript on the oldest supported Node.js 18.
-          - node: 18.11.0
-          # Locked TypeScript on the oldest supported Node.js 20.
-          - node: 20.0.0
-          # Locked TypeScript on the oldest supported Node.js 22.
-          - node: 22.0.0
-          # Locked TypeScript on the oldest supported Node.js 24.
-          - node: 24.0.0
-          # Locked TypeScript on the oldest supported Node.js 26.
-          - node: 26.0.0
-          # Oldest supported TypeScript on oldest Node.js; keep in sync with peerDependencies.
-          - typescript: 4.2.4
-            node: 16.19.0
-          # Keep oldest-TypeScript watch coverage on the watch-compatible Node.js minimum.
-          - typescript: 4.2.4
-            node: 20.19.0
-          # Stable TS7.1 adapter on the oldest Node.js supported by watch mode.
-          - typescript: 7.1.2
-            node: 20.19.0
-          # Stable TS7.1 adapter on the Node.js 22 line's first supported release.
-          - typescript: 7.1.2
-            node: 22.3.0
-          # Stable TS7.1 adapter on the development runtime.
-          - typescript: 7.1.2
-          # Stable TS7.1 adapter on Windows.
-          - typescript: 7.1.2
-            os: windows
+      matrix: ${{ fromJSON(needs.test-matrix.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Print tested commit
+        run: printf 'Validating commit %s on ref %s\n' "$GITHUB_SHA" "$GITHUB_REF"
       - if: ${{ matrix.node != '' }}
         uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
@@ -151,7 +137,14 @@ jobs:
         run: '"${TSC_AFTER_NODE_EXECUTABLE:-node}" bin/tsc-after.js --version'
       - name: Unit and end-to-end tests
         run: |
-          tests=(pnpm run test --run --coverage "--coverage.reportsDirectory=$GITHUB_WORKSPACE/coverage")
+          tests=(pnpm run test --run)
+          if [[ "$PULL_REQUEST" == "true" ]]; then
+            if [[ "$PR_FULL" != "true" ]]; then
+              tests+=(--tagsFilter "!extended")
+            fi
+          else
+            tests+=(--coverage "--coverage.reportsDirectory=$GITHUB_WORKSPACE/coverage")
+          fi
           if [[ -n $TYPESCRIPT_VERSION ]]; then
             scripts/with-typescript-version "$TYPESCRIPT_VERSION" -- "${tests[@]}"
           else
@@ -173,7 +166,7 @@ jobs:
           retention-days: 1
           if-no-files-found: ignore
       - name: Upload coverage
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.event_name != 'pull_request' && success() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-${{ matrix.os || 'linux' }}-node-${{ matrix.node || 'default' }}-typescript-${{ matrix.typescript || 'default' }}
@@ -188,23 +181,27 @@ jobs:
     needs:
       - check
       - test
+      - test-matrix
     runs-on: ubuntu-latest
     steps:
       - name: Fail if any job did not succeed
         if: ${{ always() }}
         env:
           CHECK_RESULT: ${{ needs.check.result }}
+          TEST_MATRIX_RESULT: ${{ needs.test-matrix.result }}
           TEST_RESULT: ${{ needs.test.result }}
         run: |
-          if [[ "$CHECK_RESULT" != success || "$TEST_RESULT" != success ]]; then
-            printf 'CI jobs did not all succeed: check=%s test=%s\n' \
-              "$CHECK_RESULT" "$TEST_RESULT"
+          if [[ "$CHECK_RESULT" != success || "$TEST_MATRIX_RESULT" != success || "$TEST_RESULT" != success ]]; then
+            printf 'CI jobs did not all succeed: check=%s test-matrix=%s test=%s\n' \
+              "$CHECK_RESULT" "$TEST_MATRIX_RESULT" "$TEST_RESULT"
             exit 1
           fi
 
   codecov:
     name: Codecov
-    needs: gate
+    needs:
+      - gate
+      - test
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
@@ -213,6 +210,7 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/prepare
       - name: Download coverage
+        if: ${{ github.event_name != 'pull_request' && needs.test.result == 'success' }}
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -232,6 +230,7 @@ jobs:
           name: dist
           path: dist
       - name: Upload coverage to Codecov
+        if: ${{ github.event_name != 'pull_request' && needs.test.result == 'success' }}
         continue-on-error: true
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:

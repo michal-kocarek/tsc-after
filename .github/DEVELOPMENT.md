@@ -164,14 +164,22 @@ Keep TypeScript 6 as the default development compiler while typechecking and lin
 TypeScript 4.2 is the oldest supported minor because earlier versions compute output paths differently without `rootDir`; 4.2.4 is the latest patch of that release line.
 `README.md` gives users only a summary of these ranges; keep the exact bounds and their reasons here.
 
-Every entry of the CI test job runs the full unit and end-to-end suites together with coverage.
-The entries cover the locked TypeScript, the oldest supported TypeScript, TypeScript 7.1.2, and representative Node.js versions and operating systems.
+Pull requests use five jobs: Linux and Windows with the locked TypeScript and TypeScript 7.1.2, plus TypeScript 4.2.4 on Node.js 16.19.0/Linux.
+All jobs run every unit test; the Linux / TypeScript 7.1.2 job also runs `extended` E2E blocks, while the other four filter them out.
+The `extended` tag marks E2E blocks reserved for full conformance runs; untagged tests are included by default.
+Pushes to `main`, manual runs, and reusable workflow calls run all unit and E2E tests across every compatibility combination in [`ci-matrix.json5`](./ci-matrix.json5).
+To run full validation before merging, open **Actions → CI → Run workflow** and select the PR branch or other ref; the job log prints the exact tested commit SHA and ref.
+Manual validation on a PR branch tests that selected commit, not the future merge commit; the `main` push must still pass its own `CI Gate` before release.
 Vitest always runs on the development runtime from `package.json`; a Node.js matrix entry selects a CLI runtime for compatibility testing.
-See the comments in `.github/workflows/ci.yaml` for the pairing rationale and the source of truth for the matrix.
-The `main branch required checks` ruleset requires `CI Gate` and `Conventional title`; `CI Gate` fails unless every job in its `needs` succeeds, so add each CI job that should block merging to its `needs` instead of listing it in the ruleset.
+Only successful full-matrix runs upload LCOV coverage, including branch records; pull requests do not produce or upload coverage.
+The `Codecov` job continues to report PR and full-run test analytics and bundle sizes, while coverage charts include full-suite runs only.
+The full matrix includes macOS; runner queue delays happen before execution, and a longer job execution timeout cannot guarantee runner availability, so rerun jobs that fail before a runner is assigned.
+The `main branch required checks` ruleset requires `CI Gate` and `Conventional title`; `CI Gate` fails unless `Check`, matrix selection, and the entire test matrix succeed.
+Add each CI job that should block merging to the gate's `needs`; do not rely on the branch protection ruleset to interpret optional or skipped jobs.
 Repository admins and deploy keys can bypass both checks on PRs and direct pushes, so use the bypass only when the checks cannot run.
 The non-required `Codecov` job runs after `CI Gate`, including on failure, and needs no change when gated jobs are added.
 Its bundle analysis reports the sizes of files in `dist/`.
+Release validation selects the latest CI push run on `main` for the exact release commit and requires its `CI Gate` to succeed; missing, pending, cancelled, failed, or different-commit validation does not qualify.
 To reproduce a matrix entry locally, run both test suites through the TypeScript version helper:
 
 ```shell
@@ -222,7 +230,7 @@ gh api --allow-escape-sequences "repos/michal-kocarek/tsc-after/actions/jobs/$JO
 Each test matrix entry uploads a one-day artifact with Vitest JSON and JUnit reports for every test run, when available.
 After every non-cancelled test run, the artifact also contains `environment.json` with the runner image, Node.js and TypeScript versions, CPUs, memory, load averages, disk space, temporary directory paths, and file name case sensitivity.
 On Windows, Node.js reports load averages as zero because Windows does not provide them.
-Each entry also uploads its LCOV coverage when available, and `check` uploads the built `dist/`; the `Codecov` job collects these artifacts for coverage, test analytics, and bundle analysis.
+Full validation entries upload LCOV coverage only after their tests pass, and `check` uploads the built `dist/`; the `Codecov` job collects full-run coverage plus test analytics and bundle artifacts.
 Download the artifacts uploaded so far with:
 
 ```shell

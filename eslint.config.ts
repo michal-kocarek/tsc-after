@@ -131,7 +131,11 @@ export default defineConfig(
 			"import-x/no-extraneous-dependencies": [
 				"error",
 				{
-					devDependencies: [TEST_FILES_GLOB, CONFIG_FILES_GLOB],
+					devDependencies: [
+						TEST_FILES_GLOB,
+						CONFIG_FILES_GLOB,
+						SCRIPT_FILES_GLOB,
+					],
 					includeTypes: true,
 				},
 			],
@@ -220,6 +224,11 @@ export default defineConfig(
 		extends: [jsoncConfigs["flat/recommended-with-jsonc"]],
 		files: ["**/*.jsonc", TSCONFIG_GLOB],
 		name: "JSONC files",
+	},
+	{
+		extends: [jsoncConfigs["flat/recommended-with-json5"]],
+		files: ["**/*.json5"],
+		name: "JSON5 files",
 	},
 	{
 		extends: [markdown.configs.recommended],
